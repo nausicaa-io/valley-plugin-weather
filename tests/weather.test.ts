@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PluginBackendApi } from '@valley/plugin-sdk'
-import { json, parseForecast, parsePlace, register } from '../src/backend/index'
-import { beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, weatherCode, wind, WMO } from '../src/weather'
+import { json, parseForecast, parseGrid, parsePlace, register } from '../src/backend/index'
+import { gridBounds, gridStep, layerColor, unproject, project } from '../src/map'
+import { GRID_COLUMNS, GRID_HOURS, GRID_ROWS, gridPositions, beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, weatherCode, wind, WMO } from '../src/weather'
 import examples from '../src/codeBlockExamples.json'
 import en from '../locales/en.json'
 import de from '../locales/de.json'
@@ -99,6 +100,44 @@ describe('Open-Meteo answers', () => {
   })
 })
 
+describe('weather map layer', () => {
+  it('spreads the grid over the bounds, north to south, each point at its cell middle', () => {
+    const points = gridPositions({ south: 46, west: 6, north: 48, east: 10 }, 4, 2)
+    expect(points).toHaveLength(8)
+    expect(points[0]).toEqual({ latitude: 47.5, longitude: 6.5 })
+    expect(points[7]).toEqual({ latitude: 46.5, longitude: 9.5 })
+    expect(gridPositions({ south: 0, west: 170, north: 10, east: 200 }, 3, 1).map(point => point.longitude)).toEqual([175, -175, -165])
+  })
+  it('snaps the grid bounds to round steps so small pans ask the same grid', () => {
+    const view = { zoom: 7, ...project(47.37, 8.55, 7) }
+    const a = gridBounds(view, 800, 420), b = gridBounds({ ...view, x: view.x + 5, y: view.y - 3 }, 800, 420)
+    expect(a).toEqual(b)
+    expect(a.east - a.west).toBeCloseTo(gridStep((a.east - a.west) / GRID_COLUMNS) * GRID_COLUMNS)
+    expect(a.north).toBeGreaterThanOrEqual(unproject(view.x, view.y - 210, 7).latitude)
+    expect(a.west).toBeLessThanOrEqual(unproject(view.x - 400, view.y, 7).longitude)
+    expect(gridStep(0.3)).toBe(0.5)
+    expect(GRID_ROWS * GRID_COLUMNS).toBeLessThanOrEqual(80)
+  })
+  it('colours each layer from its stops and leaves dry or clear areas transparent', () => {
+    expect(layerColor('precipitation', 0)[3]).toBe(0)
+    expect(layerColor('cloud', 0)[3]).toBe(0)
+    expect(layerColor('temperature', -40)).toEqual(layerColor('temperature', -20))
+    expect(layerColor('temperature', 2.5)[2]).toBeCloseTo((210 + 140) / 2)
+    expect(layerColor('wind', 5)[3]).toBeLessThan(0.1)
+    expect(layerColor('precipitation', 0.05)[3]).toBe(0)
+  })
+  it('reads Open-Meteo answers for several positions as frames: now, then the coming hours', () => {
+    const positions = [{ latitude: 1, longitude: 2 }, { latitude: 3, longitude: 4 }]
+    const hourly = { time: [3600, 7200, 10800], temperature_2m: [4, 6, 7], precipitation: [0, 0.4, 1], wind_speed_10m: [10, 11, 12], wind_direction_10m: [200, 210, 220], cloud_cover: [70, 90, 100] }
+    const data = parseGrid([{ current: { time: 5400, temperature_2m: 5, precipitation: 0.2, wind_speed_10m: 12, wind_direction_10m: 270, cloud_cover: 80 }, hourly }, { current: { time: 5400 } }], positions)
+    expect(data.times).toEqual([5400_000, 7200_000, 10800_000])
+    expect(data.points[0]).toEqual({ latitude: 1, longitude: 2, temperature: [5, 6, 7], precipitation: [0.2, 0.4, 1], wind: [12, 11, 12], windDirection: [270, 210, 220], cloud: [80, 90, 100] })
+    expect(data.points[1]).toMatchObject({ latitude: 3, temperature: [null, null, null] })
+    expect(parseGrid({ current: { time: 0, temperature_2m: 1 } }, [positions[0]]).points[0].temperature).toEqual([1])
+    expect(() => parseGrid({}, positions)).toThrow('invalidResponse')
+  })
+})
+
 describe('backend', () => {
   function backend(answer: (url: string) => { status: number; body: unknown }) {
     const handlers = new Map<string, (payload: unknown) => unknown>()
@@ -125,6 +164,32 @@ describe('backend', () => {
     expect(host.urls).toHaveLength(2)
     expect(host.urls[0]).toMatch(/^https:\/\/geocoding-api\.open-meteo\.com\/v1\/search\?name=Z%C3%BCrich&count=1&language=de&format=json$/)
     expect(host.urls[1]).toContain('language=en')
+  })
+  it('asks a failed map tile once more and keeps the tiles it has', async () => {
+    let calls = 0
+    const host = backend(url => { calls++; return url.includes('tile.openstreetmap.org') && calls === 1 ? { status: 503, body: {} } : { status: 200, body: 'png' } })
+    const first = await host.call('map.tile', { z: 3, x: 1, y: 2 })
+    expect(first).toBeTruthy()
+    await host.call('map.tile', { z: 3, x: 1, y: 2 })
+    expect(host.urls.filter(url => url.endsWith('/3/1/2.png'))).toHaveLength(2)
+    await expect(host.call('map.tile', { z: 3, x: 9, y: 0 })).rejects.toThrow('invalidInput')
+  })
+  it('asks the whole weather grid in one request and caches it', async () => {
+    const host = backend(() => ({ status: 200, body: Array.from({ length: GRID_COLUMNS * GRID_ROWS }, () => ({ current: { time: 100, temperature_2m: 3 }, hourly: { time: [3600], temperature_2m: [4] } })) }))
+    const bounds = { south: 46, west: 6, north: 48, east: 10 }
+    const data = await host.call('weather.grid', bounds) as { times: number[]; points: unknown[] }
+    await host.call('weather.grid', bounds)
+    expect(data.points).toHaveLength(GRID_COLUMNS * GRID_ROWS)
+    expect(data.times).toEqual([100_000, 3600_000])
+    expect(host.urls).toHaveLength(1)
+    const url = new URL(host.urls[0])
+    expect(url.host).toBe('api.open-meteo.com')
+    expect(url.searchParams.get('latitude')!.split(',')).toHaveLength(GRID_COLUMNS * GRID_ROWS)
+    expect(url.searchParams.get('current')).toBe('temperature_2m,precipitation,wind_speed_10m,wind_direction_10m,cloud_cover')
+    expect(url.searchParams.get('hourly')).toBe(url.searchParams.get('current'))
+    expect(url.searchParams.get('forecast_hours')).toBe(String(GRID_HOURS + 1))
+    expect(url.searchParams.get('timeformat')).toBe('unixtime')
+    await expect(host.call('weather.grid', { south: 48, west: 6, north: 46, east: 10 })).rejects.toThrow('invalidInput')
   })
   it('asks for the forecast in metric units with the local time zone and caches it', async () => {
     const host = backend(() => ({ status: 200, body: SAMPLE }))

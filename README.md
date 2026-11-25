@@ -8,12 +8,12 @@ Places are chosen with the app's address search: type a city or address and clic
 
 ## Sidebars
 
-- Left sidebar (its own Icon Rail icon): every place with the sky, the temperature and today's high and low; a click opens the forecast in the panel. Add a place opens the address search. Right-click a place to open it on the Weather page, set it as home, move it, copy a code block for it, or remove it.
-- Right sidebar: opens on the home place, so the weather is there from the start; the header switches to another place or adds one, and its button opens the Weather page. Without a home place it asks for one. To have it open with the app, keep Weather in Settings → Appearance → Plugin startup.
+- Left sidebar (its own Icon Rail icon): a full-width list of every place with the sky, the temperature and today's high and low, in your order (drag a row to move it); a click opens the place on the Weather page (⌘ or middle click: a new tab), and the place of the focused Weather tab is selected. The search field under the title adds a place: while you type, the places make room for address suggestions in the sidebar itself; click one, or pick it with ↑/↓ and press Enter or the + beside the field; Escape goes back. The header's corner button opens the Weather page. Right-click a place to open it on the Weather page, set it as home, move it, copy a code block for it, or remove it.
+- Right sidebar: opens on the home place, so the weather is there from the start; a click on the place name shows the same place list as the left sidebar to switch to another place or add one, and its corner button opens the Weather page. Without a home place it asks for one. To have it open with the app, keep Weather in Settings → Appearance → Plugin startup.
 
 ## Page
 
-The Weather page (from either sidebar) shows one place in full: chips for every place on top, an OpenStreetMap map of all places with their sky and temperature (drag to pan, + and − or a pinch to zoom; a pin selects its place), the current conditions, a chart of the next 48 hours (temperature, feels-like, chance of precipitation, with values on hover), a chart of the next 16 days (low-to-high range and precipitation) and the day list.
+The Weather page (from either sidebar) shows one place in full; its tab is named after the place and its icon shows the current sky. The first bar names the place. Below: the current conditions beside wind, gusts, humidity, precipitation, pressure, today's chance of rain, UV index, sunrise and sunset; the next 48 hours as a strip and a chart (temperature, feels-like, chance of precipitation, values on hover); the weather map with every place as a pin and an Open-Meteo layer of temperature, precipitation, wind or cloud cover over the shown area, now and for each of the next 24 hours (move the time slider or press Play to watch the forecast) (drag to pan, + and − or a pinch to zoom; a pin selects its place; the pin button under + and − hides or shows your places); and the next 16 days as a chart and a list. The page adapts down to phone widths.
 
 ## Code block
 

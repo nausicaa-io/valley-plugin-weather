@@ -13,7 +13,7 @@ export const forecast = parseForecast(SAMPLE, 24)
 export const place = (name: string, latitude = 47.37, longitude = 8.55): Place => ({ name, region: '', country: 'Switzerland', latitude, longitude })
 
 /** A mock API with live settings, captured views, a scripted menu and address picker, and a scripted backend. */
-export function harness(settings: Record<string, unknown> = {}, answers: (name: string, input: Record<string, unknown>) => unknown = () => forecast) {
+export function harness(settings: Record<string, unknown> = {}, answers: (name: string, input: Record<string, unknown>) => unknown = name => name === 'weather.grid' ? { times: [], points: [] } : forecast) {
   const mock = createMockValleyApi()
   const api = mock.api
   const calls: [string, Record<string, unknown>][] = []

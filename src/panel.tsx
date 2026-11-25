@@ -1,47 +1,78 @@
 /**
  * `weather.panel` (left sidebar, its Icon Rail entry): the home place and the saved places with
- * their current weather. A click opens a place's forecast in the panel; "Add a place" opens the
- * app's address search, whose suggestions are clicked to add a place.
+ * their current weather, as one list drawn like Study's place list (full width, a hairline under
+ * each row). A click opens the place's Weather page; the row of the page in the focused tab is
+ * selected. Rows are dragged to a new place (the shared insertion line shows where they land). The
+ * search field under the header adds a place: while it holds text the places give way to the app's
+ * address suggestions (`api.address.search`) as rows of the sidebar itself, never a popover (25 Nov);
+ * a click, Enter or the + beside the field adds the highlighted one, Escape goes back to the places.
  */
-import type { ValleyPluginApi } from '@valley/plugin-sdk'
+import type { AddressSearchResponse, AddressSuggestion, AddressValue, ValleyPluginApi } from '@valley/plugin-sdk'
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
-import { HOME, OPEN, PLUS } from './icons'
-import { openWeatherPage } from './page'
-import { addPlace, allPlaces, pickPlace, readHome, readPlaces, removePlace, savePlaces, setHome } from './places'
+import { CLOSE, HOME, OPEN, PLUS, SEARCH } from './icons'
+import { instancePoint, openWeatherPage } from './page'
+import { addPlace, allPlaces, readHome, readPlaces, removePlace, reorderPlaces, resolvePlace, savePlaces, setHome } from './places'
 import { placeDetails, samePlace, temperature, unitChoice, weatherCode, type Place } from './weather'
 
 export const PANEL_CSS = `
 .weather-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
-.weather-panel-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 12px; display: grid; align-content: start; gap: 2px; }
-.weather-panel-note { padding: 6px 12px; color: var(--text-secondary); font-size: var(--small-font-size); }
-.weather-add { display: flex; align-items: center; gap: 6px; width: 100%; height: var(--search-field-height, 26px); box-sizing: border-box; padding: 0 8px; border: 1px solid var(--border-light); border-radius: var(--shell-control-radius, 6px); background: transparent; color: var(--text-tertiary, var(--text-secondary)); font: inherit; font-size: var(--small-font-size); text-align: left; cursor: pointer; }
-.weather-add:hover { color: var(--text-color); }
-.weather-add:focus-visible { outline: none; border-color: var(--accent-color); }
-.weather-panel-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 10px; width: 100%; min-height: 48px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--radius-sm, 4px); background: transparent; color: var(--text-color); font: inherit; text-align: left; cursor: pointer; }
-.weather-panel-row:hover, .weather-panel-row.open { background: var(--hover-bg); }
+.weather-places { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.weather-panel-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.weather-panel-add { border-bottom: 1px solid var(--border-light); }
+.weather-panel-add .search-field { flex: 1 1 auto; width: auto; }
+.weather-panel-add .search-field-icon { display: flex; color: var(--search-field-placeholder, var(--text-secondary)); }
+.weather-panel-add .search-field-action { display: grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.weather-panel-add .search-field-action:hover { background: var(--hover-bg); color: var(--text-color); }
+/* Suggestions are rows of the sidebar, drawn like the place rows. */
+.weather-search-row { display: grid; gap: 1px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border-light); border-radius: 0; background: transparent; color: var(--text-color); font: inherit; text-align: left; cursor: pointer; }
+.weather-search-row:hover { background: color-mix(in srgb, var(--title-color) 5%, transparent); }
+.weather-search-row.highlighted { background: var(--accent-tint-bg); }
+.weather-search-row.highlighted b { color: var(--accent-color); }
+.weather-search-row b { font-weight: 600; color: var(--title-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-search-row span { color: var(--text-secondary); font-size: var(--smaller-font-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-search-row:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+.weather-search-credit { padding: 8px 12px; color: var(--text-tertiary, var(--text-secondary)); font-size: var(--smaller-font-size); }
+.weather-panel-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 0; }
+.weather-panel-list.is-dragging, .weather-panel-list.is-dragging .weather-panel-row { cursor: grabbing; }
+.weather-panel-row.dragged { opacity: 0.45; }
+.weather-panel-drop { position: absolute; left: 0; right: 0; height: var(--drop-knob, 8px); background: var(--drop-indicator-fill, var(--accent-color)); pointer-events: none; z-index: 2; }
+.weather-panel-note { padding: 10px 12px; color: var(--text-secondary); font-size: var(--small-font-size); }
+.weather-panel-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border-light); border-radius: 0; background: transparent; color: var(--text-color); font: inherit; text-align: left; cursor: pointer; transition: background-color 120ms ease-out; }
+.weather-panel-row:hover { background: color-mix(in srgb, var(--title-color) 5%, transparent); }
 .weather-panel-row:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+.weather-panel-row.active { background: var(--accent-tint-bg); }
+.weather-panel-row.active .weather-panel-name b { color: var(--accent-color); }
 .weather-panel-row { --weather-mask-bg: var(--background-color, var(--container-color)); }
-.weather-panel-row:hover, .weather-panel-row.open { --weather-mask-bg: var(--hover-bg); }
-.weather-panel-name { display: grid; min-width: 0; }
-.weather-panel-name b { display: flex; align-items: center; gap: 4px; font-weight: 600; color: var(--title-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.weather-panel-name span, .weather-panel-range { color: var(--text-secondary); font-size: var(--small-font-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.weather-panel-temp { display: grid; justify-items: end; font-variant-numeric: tabular-nums; }
-.weather-panel-temp b { font-size: 1.25rem; font-weight: 400; color: var(--title-color); }
-.weather-panel-detail .weather-fence { margin: 4px 0 8px; }
-.weather-panel-detail .weather-fence-head { display: none; }
+.weather-panel-row:hover { --weather-mask-bg: color-mix(in srgb, var(--title-color) 5%, var(--background-color, var(--container-color))); }
+.weather-panel-row.active { --weather-mask-bg: color-mix(in srgb, var(--accent-color) 15%, var(--background-color, var(--container-color))); }
+@media (prefers-reduced-motion: reduce) { .weather-panel-row { transition: none; } }
+.weather-panel-name { display: grid; gap: 1px; min-width: 0; }
+.weather-panel-name b { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 600; color: var(--title-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-panel-name span, .weather-panel-range { color: var(--text-secondary); font-size: var(--smaller-font-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-panel-temp { display: grid; gap: 1px; justify-items: end; font-variant-numeric: tabular-nums; }
+.weather-panel-temp b { font-size: 1.05rem; font-weight: 400; color: var(--title-color); }
 `
 
-export function registerWeatherPanel(api: ValleyPluginApi, context: WeatherFenceContext): void {
+/** The place list shared by the left panel and the right sidebar (25 Nov): search field, saved places with their weather, drag to reorder. */
+export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceContext) {
   const React = api.React
   const h = React.createElement
   type Node = ReturnType<typeof h>
   const { t } = context
-  const { Glyph, Icon, Weather, usePreferences, useWeather } = createWeatherViews(api, context)
+  const { Glyph, Icon, usePreferences, useWeather } = createWeatherViews(api, context)
   const spec = (place: Place): WeatherSpec => ({ kind: 'weather', target: { kind: 'saved', place }, name: '', view: 'forecast', days: 7, hours: 24, system: null })
   const problem = (error: unknown) => { const key = error instanceof Error ? error.message : ''; return t(key) === key ? t('serviceError') : t(key) }
   const key = (place: Place) => `${place.latitude.toFixed(3)},${place.longitude.toFixed(3)}`
 
-  function Row({ place, home, open, onToggle, onMenu }: { place: Place; home: boolean; open: boolean; onToggle: () => void; onMenu: (event: MouseEvent) => void }): Node {
+  /** The place shown by this plugin's page in the focused workspace tab (home for a page without one), followed live. */
+  function useActivePlace(home: Place | null): { latitude: number; longitude: number } | null {
+    const read = () => { const tab = api.getState().activePluginTab; return tab?.pluginId === api.pluginId ? (tab.instanceId ? instancePoint(tab.instanceId) : home) : null }
+    const [active, setActive] = React.useState(read)
+    React.useEffect(() => { setActive(read()); return api.subscribe(() => setActive(read())) }, [home?.latitude, home?.longitude])
+    return active
+  }
+
+  function Row({ place, home, active, dragged, onMenu, onOpen, onPointerDown, suppress }: { place: Place; home: boolean; active: boolean; dragged: boolean; onMenu: (event: MouseEvent) => void; onOpen: (event: MouseEvent) => void; onPointerDown: (event: PointerEvent) => void; suppress: { current: boolean } }): Node {
     const ref = React.useRef<HTMLButtonElement>(null)
     const preferences = usePreferences()
     const fence = React.useMemo(() => spec(place), [place.latitude, place.longitude, place.name])
@@ -51,35 +82,120 @@ export function registerWeatherPanel(api: ValleyPluginApi, context: WeatherFence
     const today = forecast?.daily[0]
     const line = forecast ? t(weatherCode(forecast.current.code).key) : state.error ? state.error.replace('{value}', place.name) : t('fence.loading')
     return h('button', {
-      ref, type: 'button', className: `weather-panel-row${open ? ' open' : ''}`, 'aria-expanded': open, title: placeDetails(place) || undefined,
-      onClick: onToggle, onContextMenu: (event: MouseEvent) => { event.preventDefault(); onMenu(event) }
+      ref, type: 'button', className: `weather-panel-row${active ? ' active' : ''}${dragged ? ' dragged' : ''}`, onPointerDown, 'aria-current': active ? 'page' : undefined, title: placeDetails(place) || undefined,
+      onClick: (event: MouseEvent) => { if (suppress.current) return; onOpen(event) },
+      onAuxClick: (event: MouseEvent) => { if (event.button === 1) { event.preventDefault(); openWeatherPage(api, place, true) } },
+      onContextMenu: (event: MouseEvent) => { event.preventDefault(); onMenu(event) }
     },
-    forecast ? h(Glyph, { code: forecast.current.code, isDay: forecast.current.isDay, size: 28 }) : h('span', { style: { width: 28 } }),
+    forecast ? h(Glyph, { code: forecast.current.code, isDay: forecast.current.isDay, size: 24 }) : h('span', { style: { width: 24 } }),
     h('span', { className: 'weather-panel-name' },
-      h('b', null, place.name, home ? h('span', { title: t('home'), 'aria-label': t('home') }, h(Icon, { shapes: HOME, size: 12 })) : null),
+      h('b', null, place.name, home ? h('span', { title: t('home'), 'aria-label': t('home') }, h(Icon, { shapes: HOME, size: 11 })) : null),
       h('span', null, line)),
     forecast ? h('span', { className: 'weather-panel-temp' },
       h('b', null, temperature(forecast.current.temperature, units.temperature)),
       today ? h('span', { className: 'weather-panel-range' }, `${temperature(today.max, units.temperature)} / ${temperature(today.min, units.temperature)}`) : null) : null)
   }
 
-  function Panel(): Node {
+  /** The list itself; `active` is the place to mark, `onOpen` answers a click on a row. */
+  function Places({ active, onOpen }: { active: { latitude: number; longitude: number } | null; onOpen: (place: Place, event: MouseEvent) => void }): Node {
     usePreferences()
     const home = readHome(api)
     const places = allPlaces(api)
-    const [open, setOpen] = React.useState<string | null>(null)
     const [note, setNote] = React.useState('')
+    const listRef = React.useRef<HTMLDivElement>(null)
+    const press = React.useRef<{ pointer: number; from: number; y: number; moving: boolean } | null>(null)
+    const suppress = React.useRef(false)
+    const [drag, setDrag] = React.useState<{ from: number; to: number; line: number } | null>(null)
 
-    const add = async (anchor: HTMLElement) => {
+    // Where a row dropped at `clientY` lands: before the first row whose middle is below the pointer, and the seam to draw.
+    const dropAt = (clientY: number): { to: number; line: number } => {
+      const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('.weather-panel-row') ?? [])]
+      const to = rows.findIndex(row => { const box = row.getBoundingClientRect(); return clientY < box.top + box.height / 2 })
+      const index = to < 0 ? rows.length : to
+      const last = rows[rows.length - 1]
+      return { to: index, line: index < rows.length ? rows[index].offsetTop : last ? last.offsetTop + last.offsetHeight : 0 }
+    }
+    const endDrag = (event: PointerEvent, drop: boolean) => {
+      const from = press.current
+      press.current = null
+      if (!from?.moving) return
+      setDrag(null)
+      suppress.current = true
+      setTimeout(() => { suppress.current = false }, 0)
+      if (!drop) return
+      const { to } = dropAt(event.clientY)
+      const target = to > from.from ? to - 1 : to
+      if (target === from.from) return
+      const next = [...places]
+      const [moved] = next.splice(from.from, 1)
+      next.splice(target, 0, moved)
+      void reorderPlaces(api, next)
+    }
+
+    // The search field: suggestions replace the places while it holds text; one search runs at a time and only the latest text waits.
+    const inputRef = React.useRef<HTMLInputElement>(null)
+    const [query, setQuery] = React.useState('')
+    const [results, setResults] = React.useState<(AddressSearchResponse & { query: string }) | null>(null)
+    const [highlight, setHighlight] = React.useState(0)
+    const search = React.useRef<{ busy: boolean; next: string | null }>({ busy: false, next: null })
+    const searching = query.trim() !== ''
+    React.useEffect(() => {
+      const text = query.trim()
+      if (text.length < 3) { search.current.next = null; setResults(null); return }
+      let alive = true
+      const run = (value: string) => {
+        search.current.busy = true
+        api.address.search(value, { limit: 8, ...(home ? { bias: { latitude: home.latitude, longitude: home.longitude } } : {}) })
+          .catch((): AddressSearchResponse => ({ status: 'unavailable', suggestions: [], attribution: '' }))
+          .then(response => {
+            search.current.busy = false
+            const waiting = search.current.next
+            search.current.next = null
+            if (waiting && waiting !== value) return run(waiting)
+            if (alive) { setResults({ ...response, query: value }); setHighlight(0) }
+          })
+      }
+      const timer = setTimeout(() => { if (search.current.busy) search.current.next = text; else run(text) }, 250)
+      return () => { alive = false; clearTimeout(timer) }
+    }, [query, home?.latitude, home?.longitude])
+    const clear = () => { setQuery(''); setResults(null); setHighlight(0) }
+    const save = async (place: Place | null) => {
+      if (!place) return
+      if (places.some(other => samePlace(other, place))) { setNote(t('panel.duplicate').replace('{value}', place.name)); return }
+      await addPlace(api, place)
+      if (!home) await setHome(api, place)
+    }
+    const addValue = async (value: AddressValue) => {
       setNote('')
-      try {
-        const place = await pickPlace(api, { anchor }, t)
-        if (!place) return
-        if (places.some(other => samePlace(other, place))) { setNote(t('panel.duplicate').replace('{value}', place.name)); return }
-        await addPlace(api, place)
-        if (!home) await setHome(api, place)
-        setOpen(key(place))
-      } catch (error) { setNote(problem(error).replace('“{value}”', '').replace('{value}', '')) }
+      try { await save(await resolvePlace(api, value)); clear() } catch (error) { setNote(problem(error).replace('{value}', value.text)) }
+    }
+    const shown = results && results.query === query.trim() ? results.suggestions : []
+    const choose = (suggestion: AddressSuggestion) => void addValue({ text: suggestion.text, place: suggestion.place })
+    // Enter and the + add the highlighted suggestion, or look the typed text up when there is none.
+    const commit = () => {
+      if (!searching) { inputRef.current?.focus(); return }
+      const pick = shown[highlight]
+      if (pick) choose(pick); else void addValue({ text: query.trim() })
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowDown' && shown.length) { event.preventDefault(); setHighlight(current => Math.min(shown.length - 1, current + 1)) }
+      else if (event.key === 'ArrowUp' && shown.length) { event.preventDefault(); setHighlight(current => Math.max(0, current - 1)) }
+      else if (event.key === 'Enter') { event.preventDefault(); commit() }
+      else if (event.key === 'Escape' && searching) { event.preventDefault(); clear() }
+    }
+    const searchBody = (): Node => {
+      const text = query.trim()
+      if (text.length < 3) return h('div', { className: 'weather-panel-note' }, t('panel.typeMore'))
+      if (!results || results.query !== text) return h('div', { className: 'weather-panel-note', role: 'status' }, t('panel.searching'))
+      if (results.status !== 'ok') return h('div', { className: 'weather-panel-note', role: 'status' }, t('panel.searchOffline').replace('{value}', text))
+      if (!shown.length) return h('div', { className: 'weather-panel-note', role: 'status' }, t('panel.noResults').replace('{value}', text))
+      return h(React.Fragment, null,
+        h('div', { role: 'listbox', 'aria-label': t('panel.add') }, shown.map((suggestion, index) => h('button', {
+          key: suggestion.id, type: 'button', role: 'option', 'aria-selected': index === highlight,
+          className: `weather-search-row${index === highlight ? ' highlighted' : ''}`,
+          onMouseEnter: () => setHighlight(index), onClick: () => choose(suggestion)
+        }, h('b', null, suggestion.label), suggestion.detail ? h('span', null, suggestion.detail) : null))),
+        h('div', { className: 'weather-search-credit' }, results.attribution || '© OpenStreetMap contributors'))
     }
 
     const menu = async (place: Place, event: MouseEvent) => {
@@ -99,7 +215,7 @@ export function registerWeatherPanel(api: ValleyPluginApi, context: WeatherFence
       if (choice === 'page') return openWeatherPage(api, place, false)
       if (choice === 'home') { if (index < 0) await addPlace(api, place); return setHome(api, place) }
       if (choice === 'copy') return api.ui.writeClipboardText(`\`\`\`weather\nname: ${place.name}\nlatitude: ${place.latitude}\nlongitude: ${place.longitude}\n\`\`\``).catch(() => {})
-      if (choice === 'remove') { if (open === key(place)) setOpen(null); return removePlace(api, place) }
+      if (choice === 'remove') return removePlace(api, place)
       if ((choice === 'up' || choice === 'down') && index >= 0) {
         const next = [...saved], other = choice === 'up' ? index - 1 : index + 1
         if (other < 0 || other >= next.length) return
@@ -108,21 +224,67 @@ export function registerWeatherPanel(api: ValleyPluginApi, context: WeatherFence
       }
     }
 
+    return h('div', { className: 'weather-places' },
+      h('div', { className: 'search-field-row weather-panel-add' },
+        h('label', { className: 'search-field' },
+          h('span', { className: 'search-field-icon', 'aria-hidden': true }, h(Icon, { shapes: SEARCH, size: 14 })),
+          h('input', {
+            ref: inputRef, className: 'search-field-input', type: 'text', value: query, placeholder: t('panel.add'), 'aria-label': t('panel.add'),
+            spellCheck: false, autoComplete: 'off', onChange: (event: Event) => setQuery((event.target as HTMLInputElement).value), onKeyDown: onKey
+          }),
+          query ? h('button', { type: 'button', className: 'search-field-action', title: t('panel.clear'), 'aria-label': t('panel.clear'), onClick: () => { clear(); inputRef.current?.focus() } }, h(Icon, { shapes: CLOSE, size: 12 })) : null),
+        h('button', { type: 'button', className: 'panel-tool-btn weather-add', title: t('panel.add'), 'aria-label': t('panel.add'), onClick: commit },
+          h(Icon, { shapes: PLUS, size: 15 }))),
+      note ? h('div', { className: 'weather-panel-note', role: 'status' }, note) : null,
+      searching ? h('div', { className: 'weather-panel-list' }, searchBody()) : h('div', {
+        ref: listRef, className: `weather-panel-list${drag ? ' is-dragging' : ''}`,
+        onPointerMove: (event: PointerEvent) => {
+          const from = press.current
+          if (!from || from.pointer !== event.pointerId) return
+          if (!from.moving) {
+            if (Math.abs(event.clientY - from.y) < 5) return
+            from.moving = true
+            listRef.current?.setPointerCapture?.(event.pointerId)
+          }
+          setDrag({ from: from.from, ...dropAt(event.clientY) })
+        },
+        onPointerUp: (event: PointerEvent) => endDrag(event, true),
+        onPointerCancel: (event: PointerEvent) => endDrag(event, false)
+      },
+        places.length ? places.map((place, index) => h(Row, {
+          key: key(place), place, home: Boolean(home && samePlace(home, place)), dragged: drag?.from === index, suppress,
+          active: Boolean(active && samePlace(active as Place, place)), onMenu: event => void menu(place, event), onOpen: event => onOpen(place, event),
+          onPointerDown: (event: PointerEvent) => { if (event.button === 0 && places.length > 1) press.current = { pointer: event.pointerId, from: index, y: event.clientY, moving: false } }
+        }))
+          : h('div', { className: 'weather-panel-note' }, t('panel.empty')),
+        drag ? h('div', { className: 'weather-panel-drop', 'aria-hidden': true, style: { top: drag.line - 4 } }) : null))
+  }
+
+  return { Places, useActivePlace }
+}
+
+export function registerWeatherPanel(api: ValleyPluginApi, context: WeatherFenceContext): void {
+  const h = api.React.createElement
+  const { t } = context
+  const { usePreferences } = createWeatherViews(api, context)
+  const { Places, useActivePlace } = createPlaceList(api, context)
+
+  function Panel() {
+    usePreferences()
+    const home = readHome(api)
+    const places = allPlaces(api)
+    const active = useActivePlace(home)
+    const openHome = (newTab: boolean) => openWeatherPage(api, home ?? places[0] ?? null, newTab)
     return h('div', { className: 'weather-panel' },
       h('div', { className: 'panel-header' },
         h('span', { className: 'panel-header-title' }, t('manifest.name')),
-        h('div', { className: 'panel-toolbar' },
-          h('button', { type: 'button', className: 'panel-tool-btn', title: t('menu.openPage'), 'aria-label': t('menu.openPage'), onClick: (event: MouseEvent) => openWeatherPage(api, home ?? places[0] ?? null, api.ui.hasModKey(event)) },
-            h(Icon, { shapes: OPEN, size: 15 })))),
-      h('div', { className: 'search-field-row' },
-        h('button', { type: 'button', className: 'weather-add', onClick: (event: MouseEvent) => void add(event.currentTarget as HTMLElement) },
-          h(Icon, { shapes: PLUS, size: 14 }), t('panel.add'))),
-      note ? h('div', { className: 'weather-panel-note', role: 'status' }, note) : null,
-      h('div', { className: 'weather-panel-list' },
-        places.length ? places.map(place => h(React.Fragment, { key: key(place) },
-          h(Row, { place, home: Boolean(home && samePlace(home, place)), open: open === key(place), onToggle: () => setOpen(open === key(place) ? null : key(place)), onMenu: event => void menu(place, event) }),
-          open === key(place) ? h('div', { className: 'weather-panel-detail' }, h(Weather, { fence: spec(place) })) : null))
-          : h('div', { className: 'weather-panel-note' }, t('panel.empty'))))
+        h('div', { className: 'weather-panel-actions' },
+          h('button', {
+            type: 'button', className: 'plugin-open-page', title: t('menu.openPage'), 'aria-label': t('menu.openPage'),
+            onClick: (event: MouseEvent) => openHome(api.ui.hasModKey(event)),
+            onAuxClick: (event: MouseEvent) => { if (event.button === 1) { event.preventDefault(); openHome(true) } }
+          }))),
+      h(Places, { active, onOpen: (place: Place, event: MouseEvent) => openWeatherPage(api, place, api.ui.hasModKey(event)) }))
   }
 
   api.registerView('weather.panel', Panel)

@@ -2,7 +2,7 @@
   "apiVersion": 5,
   "id": "weather",
   "name": "Weather",
-  "version": "1.2.0",
+  "version": "1.9.2",
   "description": "Current weather, forecasts, a map and charts from Open-Meteo in your sidebars, a page and your notes.",
   "author": [
     "nausicaa"

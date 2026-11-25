@@ -43,6 +43,29 @@ export interface DayWeather {
   uvMax: number | null
 }
 /** One Open-Meteo answer in its metric units (°C, km/h, mm, hPa); the view converts. */
+/** One point of the map's weather layer: Open-Meteo's values at a grid position, one entry per frame (now, then each coming hour). */
+export interface GridPoint { latitude: number; longitude: number; temperature: (number | null)[]; precipitation: (number | null)[]; wind: (number | null)[]; windDirection: (number | null)[]; cloud: (number | null)[] }
+/** The weather layer's grid: the frame times (ms since the epoch; the first is now) and every point. */
+export interface GridData { times: number[]; points: GridPoint[] }
+export const GRID_COLUMNS = 10
+export const GRID_ROWS = 7
+/** Frames of the layer's forecast animation after "now". */
+export const GRID_HOURS = 24
+
+/** The grid positions spread over a map view's bounds, rows from north to south, each at its cell's middle. */
+export function gridPositions(bounds: { south: number; west: number; north: number; east: number }, columns = GRID_COLUMNS, rows = GRID_ROWS): { latitude: number; longitude: number }[] {
+  const out: { latitude: number; longitude: number }[] = []
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const latitude = bounds.north - (row + 0.5) * (bounds.north - bounds.south) / rows
+      let longitude = bounds.west + (column + 0.5) * (bounds.east - bounds.west) / columns
+      longitude = ((longitude + 540) % 360) - 180
+      out.push({ latitude: Math.round(latitude * 1000) / 1000, longitude: Math.round(longitude * 1000) / 1000 })
+    }
+  }
+  return out
+}
+
 export interface Forecast {
   latitude: number
   longitude: number

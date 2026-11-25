@@ -9,11 +9,14 @@ import { placeFromAddress, samePlace, savedPlace, savedPlaces, type Place } from
 export function readHome(api: ValleyPluginApi): Place | null { return savedPlace(api.settings.get().home) }
 export function readPlaces(api: ValleyPluginApi): Place[] { return savedPlaces(api.settings.get().places) }
 
-/** Home first, then the saved places that are not home. */
+/** The saved places in their order (dragged in the sidebar); a home place missing from them comes first. */
 export function allPlaces(api: ValleyPluginApi): Place[] {
-  const home = readHome(api)
-  return home ? [home, ...readPlaces(api).filter(place => !samePlace(place, home))] : readPlaces(api)
+  const home = readHome(api), places = readPlaces(api)
+  return home && !places.some(place => samePlace(place, home)) ? [home, ...places] : places
 }
+
+/** Saves every place in a new order (the sidebar's drag and drop); the home place joins the list if it was missing. */
+export async function reorderPlaces(api: ValleyPluginApi, order: Place[]): Promise<void> { await savePlaces(api, order) }
 
 export async function savePlaces(api: ValleyPluginApi, places: Place[]): Promise<void> { await api.settings.set('places', places) }
 export async function setHome(api: ValleyPluginApi, place: Place | null): Promise<void> { await api.settings.set('home', place) }

@@ -27,9 +27,9 @@ export function register(api: ValleyPluginApi) {
   const offFence = registerWeatherFence(api, { t })
   registerWeatherPanel(api, { t })
   registerWeatherSidebar(api, { t })
-  registerWeatherPage(api, { t })
+  const offPage = registerWeatherPage(api, { t })
   registerWeatherSettings(api, { t })
-  return () => { offFence(); offCatalogs(); style.remove() }
+  return () => { offFence(); offPage(); offCatalogs(); style.remove() }
 }
 const plugin: ValleyPluginModule = { register }
 export default plugin

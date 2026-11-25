@@ -1,17 +1,23 @@
 /**
  * The Weather page's map: OpenStreetMap tiles read through the backend (`map.tile`), every place as
- * a pin. Dragging pans, + and − (and a trackpad pinch) zoom; the plain wheel is left to the page.
- * Dark appearance dims the same tiles. Credited "© OpenStreetMap contributors".
+ * a pin, and a weather layer drawn from Open-Meteo: temperature, precipitation, wind or cloud cover
+ * on a grid over the shown area (`weather.grid`, one request for every grid point), now and for each
+ * of the next 24 hours, shaded and labelled by the plugin; a time slider and Play step through the hours. Dragging pans, + and − (and a trackpad pinch) zoom; the plain
+ * wheel is left to the page. Dark appearance dims the same tiles. Credited "© OpenStreetMap contributors"
+ * and "Weather data by Open-Meteo.com".
  */
 import type { ValleyPluginApi } from '@valley/plugin-sdk'
-import type { Place } from './weather'
+import { GRID_COLUMNS, GRID_ROWS, temperature, wind, type GridData, type GridPoint, type Place, type UnitChoice } from './weather'
+
+export type MapLayer = 'temperature' | 'precipitation' | 'wind' | 'cloud'
+export const MAP_LAYERS: MapLayer[] = ['temperature', 'precipitation', 'wind', 'cloud']
 
 export const TILE = 256
 const MIN_ZOOM = 1
 const MAX_ZOOM = 18
 
 export const MAP_CSS = `
-.weather-map { position: relative; overflow: hidden; height: 340px; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color-alt, var(--container-color)); cursor: grab; touch-action: none; user-select: none; }
+.weather-map { position: relative; overflow: hidden; height: 420px; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color-alt, var(--container-color)); cursor: grab; touch-action: none; user-select: none; }
 .weather-map.is-dragging { cursor: grabbing; }
 .weather-map-tile { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
 .weather-map.is-dark .weather-map-tile { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
@@ -20,13 +26,67 @@ export const MAP_CSS = `
 .weather-map-pin b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--title-color); }
 .weather-map-pin.selected { border-color: var(--accent-color); z-index: 2; }
 .weather-map-pin.selected::after { background: var(--accent-color); }
+.weather-map-pins { position: absolute; top: 72px; right: 8px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border-light); border-radius: 6px; background: var(--container-color); color: var(--text-secondary); cursor: pointer; }
+.weather-map-pins:hover { background: var(--hover-bg); color: var(--text-color); }
+.weather-map-pins.on { color: var(--accent-color); }
+.weather-map-pins:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
 .weather-map-zoom { position: absolute; top: 8px; right: 8px; display: grid; border: 1px solid var(--border-light); border-radius: 6px; overflow: hidden; background: var(--container-color); z-index: 3; }
 .weather-map-zoom button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; background: transparent; color: var(--text-color); cursor: pointer; }
 .weather-map-zoom button + button { border-top: 1px solid var(--border-light); }
 .weather-map-zoom button:hover:not(:disabled) { background: var(--hover-bg); }
 .weather-map-zoom button:disabled { opacity: 0.4; cursor: default; }
+.weather-map-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.weather-map-pin { z-index: 2; }
+.weather-map-legend { position: absolute; left: 8px; bottom: 8px; display: grid; gap: 3px; min-width: 150px; padding: 6px 8px; border-radius: 6px; background: var(--container-color); color: var(--text-secondary); font-size: 0.7rem; font-variant-numeric: tabular-nums; z-index: 3; }
+.weather-map-legend i { display: block; height: 6px; border-radius: 3px; }
+.weather-map-legend span { display: flex; justify-content: space-between; gap: 8px; }
+.weather-map-status { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 2px 8px; border-radius: 999px; background: var(--container-color); color: var(--text-secondary); font-size: 0.7rem; z-index: 3; }
+/* The time controls follow Valley's embedded audio player: one bordered bar, a small icon button, the shared 2px media slider with its round thumb, and the times beside it. */
+.weather-map-time { display: flex; align-items: center; gap: var(--space-1, 4px); margin-top: 8px; padding: 6px 8px; background: var(--pane-bg, var(--background-color)); border: 1px solid var(--border-light); border-radius: var(--space-compact, 3px); }
+.weather-map-play { display: grid; place-items: center; flex: none; width: var(--shell-control-small, 24px); height: var(--shell-control-small, 24px); padding: 0; border: 0; border-radius: 2px; background: transparent; color: var(--icon-color, var(--text-secondary)); cursor: pointer; transition: background 0.12s ease, color 0.12s ease; }
+.weather-map-play:hover { background: var(--container-color-light, var(--hover-bg)); color: var(--icon-color-active, var(--text-color)); }
+.weather-map-play:focus-visible, .weather-map-slider:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+.weather-map-at, .weather-map-end { flex: none; color: var(--text-tertiary, var(--text-secondary)); font-size: var(--smaller-font-size, 0.75rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.weather-map-at { min-width: 6.5em; color: var(--text-secondary); }
+.weather-map-end { min-width: 4em; text-align: right; }
+.weather-map-slider { --slider-fill: 0%; --slider-color: var(--accent-color); --slider-track-color: var(--container-color-light, var(--border-light)); flex: 1; min-width: 0; margin: 0 6px; -webkit-appearance: none; appearance: none; height: var(--slider-height, 14px); background: transparent; cursor: pointer; }
+.weather-map-slider::-webkit-slider-runnable-track { height: var(--slider-height, 14px); background-image: linear-gradient(var(--slider-color), var(--slider-color)), linear-gradient(var(--slider-track-color), var(--slider-track-color)); background-size: var(--slider-fill) var(--slider-track-size, 2px), 100% var(--slider-track-size, 2px); background-position: left center, left center; background-repeat: no-repeat; }
+.weather-map-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--slider-thumb-size, 10px); height: var(--slider-thumb-size, 10px); border-radius: 50%; background: var(--slider-color); margin-top: 2px; }
+/* While a weather layer is shown the map underneath turns grey and quiet, so the layer's colours carry the picture. */
+.weather-map.has-layer .weather-map-tile { filter: grayscale(1) contrast(0.85) brightness(1.04); opacity: 0.8; }
+.weather-map.is-dark.has-layer .weather-map-tile { filter: invert(1) hue-rotate(180deg) grayscale(1) brightness(0.62) contrast(0.95); opacity: 1; }
+.weather-map.has-layer { background: var(--container-color-alt, var(--container-color)); }
 .weather-map-credit { position: absolute; right: 4px; bottom: 2px; padding: 0 4px; border-radius: 3px; background: var(--container-color); color: var(--text-secondary); font-size: 0.7rem; z-index: 3; }
 `
+
+/** Colour stops of each layer, in the layer's metric value (°C, mm per hour, km/h, %); alpha 0 leaves the map clear. */
+const SCALES: Record<MapLayer, [number, [number, number, number, number]][]> = {
+  temperature: [[-20, [120, 60, 170, 0.55]], [-10, [60, 80, 200, 0.55]], [-5, [50, 130, 220, 0.55]], [0, [40, 170, 210, 0.55]], [5, [40, 180, 140, 0.55]], [10, [120, 200, 80, 0.55]], [15, [230, 210, 60, 0.55]], [20, [245, 150, 50, 0.58]], [28, [225, 70, 50, 0.6]], [38, [160, 30, 60, 0.62]]],
+  precipitation: [[0, [90, 160, 255, 0]], [0.05, [90, 160, 255, 0]], [0.2, [90, 160, 255, 0.3]], [1, [50, 120, 230, 0.5]], [3, [30, 80, 200, 0.62]], [8, [110, 50, 190, 0.7]], [20, [200, 40, 160, 0.75]]],
+  wind: [[0, [255, 230, 120, 0]], [10, [255, 230, 120, 0.12]], [20, [255, 210, 90, 0.3]], [35, [253, 150, 60, 0.45]], [55, [230, 70, 40, 0.55]], [80, [170, 20, 60, 0.62]]],
+  cloud: [[0, [235, 238, 245, 0]], [25, [235, 238, 245, 0.08]], [60, [225, 228, 236, 0.22]], [90, [215, 218, 228, 0.36]], [100, [205, 208, 220, 0.42]]]
+}
+
+/** The layer colour of one value, interpolated between the stops. */
+export function layerColor(layer: MapLayer, value: number): [number, number, number, number] {
+  const stops = SCALES[layer]
+  if (value <= stops[0][0]) return stops[0][1]
+  for (let index = 1; index < stops.length; index++) {
+    const [to, colour] = stops[index], [from, previous] = stops[index - 1]
+    if (value <= to) {
+      const share = (value - from) / (to - from)
+      return previous.map((part, channel) => part + (colour[channel] - part) * share) as [number, number, number, number]
+    }
+  }
+  return stops[stops.length - 1][1]
+}
+
+const layerValue = (layer: MapLayer, point: GridPoint, frame: number): number | null => (layer === 'temperature' ? point.temperature : layer === 'precipitation' ? point.precipitation : layer === 'wind' ? point.wind : point.cloud)[frame] ?? null
+
+/** A grid step in degrees from a round series, at least `span`, so panning a little asks the same grid again. */
+export function gridStep(span: number): number {
+  return [0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 15, 20, 30, 45, 60, 90].find(step => step >= span) ?? 90
+}
 
 /** Web Mercator: a position as pixels on the world map at one zoom. */
 export function project(latitude: number, longitude: number, zoom: number): { x: number; y: number } {
@@ -49,6 +109,26 @@ export function fitView(places: { latitude: number; longitude: number }[], width
   return { zoom: MIN_ZOOM, ...project(30, 0, MIN_ZOOM) }
 }
 
+/** Web Mercator back: world pixels at one zoom as a position. */
+export function unproject(x: number, y: number, zoom: number): { latitude: number; longitude: number } {
+  const size = TILE * 2 ** zoom
+  return { longitude: x / size * 360 - 180, latitude: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / size))) * 180 / Math.PI }
+}
+
+/** The grid bounds for a view: the shown area grown to round steps (so small pans reuse a grid), at most the world's latitudes. */
+export function gridBounds(view: { zoom: number; x: number; y: number }, width: number, height: number): { south: number; west: number; north: number; east: number } {
+  const north = unproject(view.x, Math.max(0, view.y - height / 2), view.zoom).latitude
+  const south = unproject(view.x, Math.min(TILE * 2 ** view.zoom, view.y + height / 2), view.zoom).latitude
+  const west = unproject(view.x - width / 2, view.y, view.zoom).longitude
+  const east = unproject(view.x + width / 2, view.y, view.zoom).longitude
+  const lonStep = gridStep((east - west) / (GRID_COLUMNS - 1)), latStep = gridStep((north - south) / (GRID_ROWS - 1))
+  const snappedWest = Math.floor(west / lonStep) * lonStep
+  let snappedNorth = Math.ceil(north / latStep) * latStep
+  snappedNorth = Math.min(snappedNorth, 85)
+  const snappedSouth = Math.max(-85, snappedNorth - latStep * GRID_ROWS)
+  return { south: snappedSouth, west: snappedWest, north: snappedNorth, east: snappedWest + lonStep * GRID_COLUMNS }
+}
+
 function isDark(doc: Document): boolean {
   const root = doc.documentElement
   const scheme = root.style.colorScheme.trim() || root.getAttribute('data-theme') || ''
@@ -56,7 +136,10 @@ function isDark(doc: Document): boolean {
   return doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches === true
 }
 
-export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; minus: unknown }, t: (key: string) => string) {
+export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; minus: unknown; play: unknown; pause: unknown; pin: unknown }, t: (key: string) => string) {
+  // Whether the saved places are drawn on the map, kept while the app runs.
+  const pinChoice = api.runtime.getOrCreate('weather.pins', () => ({ shown: true }))
+  const grids = api.runtime.getOrCreate('weather.grids2', () => new Map<string, Promise<GridData>>())
   const React = api.React
   const h = React.createElement
   type Node = ReturnType<typeof h>
@@ -73,19 +156,51 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
     return tile
   }
 
+  // A tile that failed (a dropped connection, a busy server) is asked again after 1, 3 and 8 seconds instead of staying blank.
+  const RETRIES = [1000, 3000, 8000]
   function Tile({ z, x, y, left, top }: { z: number; x: number; y: number; left: number; top: number }): Node | null {
     const [src, setSrc] = React.useState('')
     React.useEffect(() => {
-      let alive = true
+      let alive = true, attempt = 0, timer = 0
       setSrc('')
-      loadTile(z, x, y).then(url => { if (alive) setSrc(url) }, () => {})
-      return () => { alive = false }
+      const load = () => loadTile(z, x, y).then(url => { if (alive) setSrc(url) }, () => {
+        if (!alive || attempt >= RETRIES.length) return
+        timer = window.setTimeout(load, RETRIES[attempt++])
+      })
+      load()
+      return () => { alive = false; window.clearTimeout(timer) }
     }, [z, x, y])
     return src ? h('img', { className: 'weather-map-tile', src, alt: '', draggable: false, style: { left, top } }) : null
   }
 
-  /** The map with one pin per place; `renderPin` draws each pin's content, `onSelect` answers a click on it. */
-  function WeatherMap({ places, selected, onSelect, renderPin }: { places: Place[]; selected: Place | null; onSelect: (place: Place) => void; renderPin: (place: Place) => Node }): Node {
+  type Bounds = { south: number; west: number; north: number; east: number }
+  const loadGrid = (bounds: Bounds): Promise<GridData> => {
+    const key = `${bounds.south.toFixed(3)},${bounds.west.toFixed(3)},${bounds.north.toFixed(3)},${bounds.east.toFixed(3)}`
+    let grid = grids.get(key)
+    if (!grid) {
+      grid = api.backend.call<GridData>('weather.grid', bounds)
+      grid.catch(() => { if (grids.get(key) === grid) grids.delete(key) })
+      grids.set(key, grid)
+      setTimeout(() => { if (grids.get(key) === grid) grids.delete(key) }, 15 * 60_000)
+      if (grids.size > 40) grids.delete(grids.keys().next().value!)
+    }
+    return grid
+  }
+
+  /** The legend of a layer: its colour ramp and the values at both ends in the shown units. */
+  function Legend({ layer, units }: { layer: MapLayer; units: UnitChoice }): Node {
+    const stops = SCALES[layer]
+    const css = (value: number) => { const [r, g, b, a] = layerColor(layer, value); return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${Math.max(a, 0.35)})` }
+    const ramp = `linear-gradient(to right, ${stops.map(([value], index) => `${css(value)} ${index / (stops.length - 1) * 100}%`).join(', ')})`
+    const first = stops[0][0], last = stops[stops.length - 1][0]
+    const label = (value: number) => layer === 'temperature' ? temperature(value, units.temperature) : layer === 'wind' ? wind(value, units.wind) : layer === 'precipitation' ? `${value} mm/h` : `${value} %`
+    return h('div', { className: 'weather-map-legend', 'aria-hidden': true },
+      h('i', { style: { background: ramp } }),
+      h('span', null, h('span', null, label(first)), h('span', null, label(last))))
+  }
+
+  /** The map with one pin per place; `renderPin` draws each pin's content, `onSelect` answers a click on it. `layer` adds the Open-Meteo weather layer. */
+  function WeatherMap({ places, selected, onSelect, renderPin, layer = null, units, language = 'en', format = '24h' }: { places: Place[]; selected: Place | null; onSelect: (place: Place) => void; renderPin: (place: Place) => Node; layer?: MapLayer | null; units?: UnitChoice; language?: string; format?: '24h' | '12h' }): Node {
     const ref = React.useRef<HTMLDivElement>(null)
     const [size, setSize] = React.useState({ width: 800, height: 340 })
     const [dark, setDark] = React.useState(false)
@@ -121,6 +236,118 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
     React.useEffect(() => { setView(fitView(places, size.width, size.height)) }, [fitKey, size.width > 0 && size.height > 0 ? `${Math.round(size.width / 50)}:${Math.round(size.height / 50)}` : ''])
     const drag = React.useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
     const [dragging, setDragging] = React.useState(false)
+    const [pinsShown, setPinsShown] = React.useState(pinChoice.shown)
+    const canvas = React.useRef<HTMLCanvasElement>(null)
+    const [grid, setGrid] = React.useState<{ bounds: Bounds; data: GridData } | null>(null)
+    const [gridState, setGridState] = React.useState<'idle' | 'loading' | 'error'>('idle')
+    const [frame, setFrame] = React.useState(0)
+    const [playing, setPlaying] = React.useState(false)
+    const frames = grid?.data.times.length ?? 0
+    const bounds = gridBounds(view, size.width, size.height)
+    const boundsKey = `${bounds.south},${bounds.west},${bounds.north},${bounds.east}`
+    // The grid is asked once the view rests (not on every drag step), and only while a layer is on.
+    React.useEffect(() => {
+      if (!layer || dragging) return
+      let alive = true
+      const timer = setTimeout(() => {
+        setGridState('loading')
+        loadGrid(bounds).then(data => { if (alive) { setGrid({ bounds, data }); setGridState('idle') } }, () => { if (alive) setGridState('error') })
+      }, 250)
+      return () => { alive = false; clearTimeout(timer) }
+    }, [layer, boundsKey, dragging])
+    // Play steps through the hours and starts over; it stops with the layer or the page.
+    React.useEffect(() => {
+      if (!playing || frames < 2) return
+      const win = ref.current?.ownerDocument.defaultView ?? window
+      const timer = win.setInterval(() => setFrame(current => (current + 1) % frames), 700)
+      return () => win.clearInterval(timer)
+    }, [playing, frames])
+    React.useEffect(() => { if (frame >= frames && frames) setFrame(0) }, [frames])
+    React.useEffect(() => { if (!layer) setPlaying(false) }, [layer])
+    React.useLayoutEffect(() => {
+      const element = canvas.current
+      if (!element) return
+      const ratio = element.ownerDocument.defaultView?.devicePixelRatio ?? 1
+      element.width = Math.round(size.width * ratio)
+      element.height = Math.round(size.height * ratio)
+      const context = element.getContext?.('2d')
+      if (!context) return
+      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      context.clearRect(0, 0, size.width, size.height)
+      if (!layer || !grid) return
+      const shown = Math.min(frame, grid.data.times.length - 1)
+      const left0 = view.x - size.width / 2, top0 = view.y - size.height / 2
+      const positions = grid.data.points.map((_, index) => {
+        const row = Math.floor(index / GRID_COLUMNS), column = index % GRID_COLUMNS
+        const latitude = grid.bounds.north - (row + 0.5) * (grid.bounds.north - grid.bounds.south) / GRID_ROWS
+        const longitude = grid.bounds.west + (column + 0.5) * (grid.bounds.east - grid.bounds.west) / GRID_COLUMNS
+        const point = project(latitude, longitude, view.zoom)
+        return { x: point.x - left0, y: point.y - top0 }
+      })
+      // The colours: one pixel per grid point, stretched with smoothing so neighbouring values blend.
+      const shade = element.ownerDocument.createElement('canvas')
+      shade.width = GRID_COLUMNS
+      shade.height = GRID_ROWS
+      const small = shade.getContext('2d')
+      if (!small) return
+      const image = small.createImageData(GRID_COLUMNS, GRID_ROWS)
+      grid.data.points.forEach((point, index) => {
+        const value = layerValue(layer, point, shown)
+        const [r, g, b, a] = value === null ? [0, 0, 0, 0] : layerColor(layer, value)
+        image.data.set([r, g, b, Math.round(a * 255)], index * 4)
+      })
+      small.putImageData(image, 0, 0)
+      const cellWidth = (positions[GRID_COLUMNS - 1].x - positions[0].x) / (GRID_COLUMNS - 1)
+      const cellHeight = (positions[positions.length - 1].y - positions[0].y) / (GRID_ROWS - 1)
+      context.imageSmoothingEnabled = true
+      context.imageSmoothingQuality = 'high'
+      context.drawImage(shade, positions[0].x - cellWidth / 2, positions[0].y - cellHeight / 2, cellWidth * GRID_COLUMNS, cellHeight * GRID_ROWS)
+      if (!units) return
+      // The values: only where a whole label fits, clear of the edges, the zoom buttons and the legend; thinned out when cells are small.
+      const step = cellWidth >= 44 && cellHeight >= 30 ? 1 : 2
+      context.font = '600 11px system-ui, -apple-system, sans-serif'
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.lineJoin = 'round'
+      const halo = dark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.85)', ink = dark ? '#f2f2f2' : '#1d1d1f'
+      grid.data.points.forEach((point, index) => {
+        const row = Math.floor(index / GRID_COLUMNS), column = index % GRID_COLUMNS
+        if (row % step || column % step) return
+        const value = layerValue(layer, point, shown), at = positions[index]
+        if (value === null || at.x < 22 || at.x > size.width - 22 || at.y < 14 || at.y > size.height - 14) return
+        if (at.x > size.width - 52 && at.y < 116) return
+        if (at.x < 190 && at.y > size.height - 64) return
+        if (layer === 'precipitation' && value < 0.1) return
+        if (layer === 'cloud' && value < 5) return
+        const text = layer === 'temperature' ? temperature(value, units.temperature) : layer === 'wind' ? wind(value, units.wind).replace(/\s.*$/, '') : layer === 'precipitation' ? value.toFixed(1) : `${Math.round(value)}%`
+        context.lineWidth = 3
+        context.strokeStyle = halo
+        context.fillStyle = ink
+        const direction = point.windDirection[shown]
+        if (layer === 'wind' && direction !== null && direction !== undefined) {
+          // The arrow points where the wind blows to, like the sidebar's.
+          context.save()
+          context.translate(at.x - 12, at.y)
+          context.rotate(direction * Math.PI / 180)
+          context.beginPath()
+          context.moveTo(0, -6); context.lineTo(0, 6); context.moveTo(-3.5, 2.5); context.lineTo(0, 6); context.lineTo(3.5, 2.5)
+          context.stroke()
+          context.strokeStyle = ink
+          context.lineWidth = 1.5
+          context.stroke()
+          context.restore()
+          context.lineWidth = 3
+          context.strokeStyle = halo
+          context.textAlign = 'left'
+          context.strokeText(text, at.x - 3, at.y)
+          context.fillText(text, at.x - 3, at.y)
+          context.textAlign = 'center'
+          return
+        }
+        context.strokeText(text, at.x, at.y)
+        context.fillText(text, at.x, at.y)
+      })
+    }, [layer, grid, frame, view.x, view.y, view.zoom, size.width, size.height, dark, units?.temperature, units?.wind])
     const count = 2 ** view.zoom
     const world = TILE * count
     const tileNodes: Node[] = []
@@ -143,8 +370,27 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
         onClick: () => { if (!drag.current?.moved) onSelect(place) }
       }, renderPin(place))
     })
-    return h('div', {
-      ref, className: `weather-map${dark ? ' is-dark' : ''}${dragging ? ' is-dragging' : ''}`, role: 'group', 'aria-label': t('page.map'),
+    const timeLabel = (ms: number, index: number) => {
+      if (!index) return t('now')
+      const date = new Date(ms), today = new Date()
+      const clock = date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit', hourCycle: format === '12h' ? 'h12' : 'h23' })
+      return date.toDateString() === today.toDateString() ? clock : `${date.toLocaleDateString(language, { weekday: 'short' })} ${clock}`
+    }
+    const shownFrame = Math.min(frame, Math.max(0, frames - 1))
+    const timeRow = layer && grid && frames > 1 ? h('div', { className: 'weather-map-time' },
+      h('button', {
+        type: 'button', className: 'weather-map-play', 'aria-pressed': playing, title: playing ? t('page.pause') : t('page.play'), 'aria-label': playing ? t('page.pause') : t('page.play'),
+        onClick: () => { if (!playing && shownFrame >= frames - 1) setFrame(0); setPlaying(!playing) }
+      }, (playing ? icons.pause : icons.play) as Node),
+      h('span', { className: 'weather-map-at weather-map-when' }, timeLabel(grid.data.times[shownFrame], shownFrame)),
+      h('input', {
+        type: 'range', className: 'weather-map-slider', min: 0, max: frames - 1, step: 1, value: shownFrame, 'aria-label': t('page.forecastTime'),
+        'aria-valuetext': timeLabel(grid.data.times[shownFrame], shownFrame), style: { '--slider-fill': `${shownFrame / (frames - 1) * 100}%` },
+        onChange: (event: Event) => { setPlaying(false); setFrame(Number((event.target as HTMLInputElement).value)) }
+      }),
+      h('span', { className: 'weather-map-end' }, `+${frames - 1} h`)) : null
+    return h(React.Fragment, null, h('div', {
+      ref, className: `weather-map${dark ? ' is-dark' : ''}${layer ? ' has-layer' : ''}${dragging ? ' is-dragging' : ''}`, role: 'group', 'aria-label': t('page.map'),
       onPointerDown: (event: PointerEvent) => {
         if (event.button !== 0 || (event.target as Element).closest('button')) return
         drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
@@ -162,11 +408,19 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
       onPointerCancel: () => { drag.current = null; setDragging(false) }
     },
     ...tileNodes,
-    ...pins,
+    layer ? h('canvas', { ref: canvas, className: 'weather-map-layer', 'aria-hidden': true }) : null,
+    ...(pinsShown ? pins : []),
+    places.length ? h('button', {
+      type: 'button', className: `weather-map-pins${pinsShown ? ' on' : ''}`, 'aria-pressed': pinsShown,
+      title: pinsShown ? t('page.hidePlaces') : t('page.showPlaces'), 'aria-label': pinsShown ? t('page.hidePlaces') : t('page.showPlaces'),
+      onClick: () => { pinChoice.shown = !pinsShown; setPinsShown(!pinsShown) }
+    }, icons.pin as Node) : null,
+    layer && units ? h(Legend, { layer, units }) : null,
+    layer && gridState === 'error' ? h('span', { className: 'weather-map-status', role: 'status' }, t('serviceError')) : null,
     h('div', { className: 'weather-map-zoom' },
       h('button', { type: 'button', disabled: view.zoom >= MAX_ZOOM, title: t('page.zoomIn'), 'aria-label': t('page.zoomIn'), onClick: () => setView(current => zoomed(current, 1)) }, icons.plus as Node),
       h('button', { type: 'button', disabled: view.zoom <= MIN_ZOOM, title: t('page.zoomOut'), 'aria-label': t('page.zoomOut'), onClick: () => setView(current => zoomed(current, -1)) }, icons.minus as Node)),
-    h('span', { className: 'weather-map-credit' }, '© OpenStreetMap contributors'))
+    h('span', { className: 'weather-map-credit' }, layer ? `${t('attribution')} · © OpenStreetMap contributors` : '© OpenStreetMap contributors')), timeRow)
   }
 
   return { WeatherMap }

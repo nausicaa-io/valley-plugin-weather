@@ -27,6 +27,9 @@ export const CHART_CSS = `
 .weather-chart .dot { fill: var(--accent-color); stroke: var(--container-color); stroke-width: 2; }
 .weather-chart-tip { position: absolute; top: 34px; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--border-light); border-radius: 6px; background: var(--container-color); color: var(--text-color); font-size: var(--smaller-font-size, 0.75rem); white-space: nowrap; pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); display: grid; gap: 1px; }
 .weather-chart-tip b { color: var(--title-color); }
+/* The 16-day chart keeps its tooltip in a line of its own above the plot (25 Nov), so it never covers the neighbouring days. */
+.weather-chart-tipline { position: relative; height: 24px; margin-bottom: 4px; }
+.weather-chart-tipline .weather-chart-tip { top: 0; transform: none; display: flex; align-items: center; gap: 10px; padding: 3px 8px; }
 `
 
 /** Round steps for an axis: 1, 2, 5 or 10 times a power of ten, about four lines. */
@@ -83,6 +86,8 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
       grid.push(h('line', { key: `g${v}`, className: 'grid', x1: left, x2: width - right, y1: y(v), y2: y(v) }))
       grid.push(h('text', { key: `t${v}`, className: 'axis', x: left - 6, y: y(v) + 4, textAnchor: 'end' }, `${Math.round(v)}°`))
     }
+    // Hour labels every six hours, every twelve when the plot is too narrow for them (phones).
+    const hourStep = (width - left - right) / rows.length * 6 < 36 ? 12 : 6
     const ticks: Node[] = []
     rows.forEach((row, index) => {
       const hour = Number(/T(\d{2})/.exec(row.time)?.[1] ?? -1)
@@ -90,7 +95,7 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
         ticks.push(h('line', { key: `d${index}`, className: 'grid', x1: x(index), x2: x(index), y1: top, y2: bandTop + band }))
         ticks.push(h('text', { key: `w${index}`, className: 'day-label', x: x(index) + 4, y: top + 10 }, weekday(row.time.slice(0, 10), language)))
       }
-      if (hour % 6 === 0) ticks.push(h('text', { key: `h${index}`, className: 'axis', x: x(index), y: height - 4, textAnchor: 'middle' }, hourLabel(row.time, format)))
+      if (hour % hourStep === 0) ticks.push(h('text', { key: `h${index}`, className: 'axis', x: x(index), y: height - 4, textAnchor: 'middle' }, hourLabel(row.time, format)))
     })
     const bars = rows.map((row, index) => row.precipitationProbability
       ? h('rect', { key: `r${index}`, className: 'rain', x: x(index) - barWidth / 2, width: barWidth, y: bandTop + band * (1 - row.precipitationProbability / 100), height: band * row.precipitationProbability / 100, rx: 1 })
@@ -130,6 +135,9 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
     const ref = React.useRef<HTMLDivElement>(null)
     const width = useWidth(ref)
     const [hover, setHover] = React.useState<number | null>(null)
+    const tipRef = React.useRef<HTMLDivElement>(null)
+    const [tipWidth, setTipWidth] = React.useState(0)
+    React.useLayoutEffect(() => { setTipWidth(tipRef.current?.offsetWidth ?? 0) }, [hover, width])
     if (!width) return h('div', { ref, className: 'weather-chart', style: { minHeight: 240 } })
     if (!rows.length) return h('div', { ref, className: 'weather-chart' }, t('empty'))
     const left = 34, right = 8, top = 18, plot = 140, gap = 22, band = 34, bottom = 20
@@ -143,6 +151,8 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
     const wettest = Math.max(...rows.map(row => row.precipitation || 0), 1)
     const bandTop = top + plot + gap
     const barWidth = Math.min(18, Math.max(4, column * 0.45))
+    // Day names need about 30px; on narrow plots every second (or third) day is named.
+    const dayStep = column >= 30 ? 1 : column >= 15 ? 2 : 3
     const grid: Node[] = []
     for (let v = low; v <= high + 1e-9; v += step) {
       grid.push(h('line', { key: `g${v}`, className: 'grid', x1: left, x2: width - right, y1: y(v), y2: y(v) }))
@@ -152,6 +162,12 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
     return h('div', { ref, className: 'weather-chart' },
       h('div', { className: 'weather-chart-head' }, h('b', null, t('page.nextDays')),
         h('span', { className: 'weather-chart-key' }, h('span', null, h('i'), t('page.range')), h('span', null, h('i', { className: 'rain' }), t('precipitation')))),
+      h('div', { className: 'weather-chart-tipline' },
+        at && hover !== null ? h('div', { ref: tipRef, className: 'weather-chart-tip', role: 'status', style: { left: Math.max(0, Math.min(cx(hover) - tipWidth / 2, width - tipWidth)) } },
+          h('b', null, hover === 0 ? t('today') : weekday(at.date, language)),
+          h('span', null, `${t('high')} ${temperature(at.max, units.temperature)} · ${t('low')} ${temperature(at.min, units.temperature)}`),
+          h('span', null, `${t('precipitation')} ${precipitation(at.precipitation || 0, units.precipitation)}${at.precipitationProbability ? ` · ${at.precipitationProbability} %` : ''}`),
+          h('span', null, `${t('wind')} ${wind(at.windMax, units.wind)}${at.uvMax !== null ? ` · UV ${Math.round(at.uvMax)}` : ''}`)) : null),
       h('svg', {
         width, height, role: 'img', 'aria-label': t('page.nextDays'),
         onPointerMove: (event: PointerEvent) => {
@@ -166,19 +182,14 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
         const yHigh = y(highs[index]), yLow = y(lows[index])
         const rain = (row.precipitation || 0) / wettest * band
         return [
-          h('rect', { key: `b${index}`, className: 'range', x: cx(index) - barWidth / 2, width: barWidth, y: yHigh, height: Math.max(2, yLow - yHigh), rx: barWidth / 2 }),
+          h('rect', { key: `b${index}`, className: 'range', x: cx(index) - barWidth / 2, width: barWidth, y: yHigh, height: Math.max(2, yLow - yHigh), rx: Math.min(2, Math.max(2, yLow - yHigh) / 2) }),
           column >= 26 ? h('text', { key: `x${index}`, className: 'axis', x: cx(index), y: yHigh - 4, textAnchor: 'middle' }, `${Math.round(highs[index])}°`) : null,
           column >= 26 ? h('text', { key: `n${index}`, className: 'axis', x: cx(index), y: yLow + 12, textAnchor: 'middle' }, `${Math.round(lows[index])}°`) : null,
           rain > 0 ? h('rect', { key: `p${index}`, className: 'rain', x: cx(index) - barWidth / 2, width: barWidth, y: bandTop + band - rain, height: rain, rx: 1 }) : null,
-          h('text', { key: `d${index}`, className: 'day-label', x: cx(index), y: height - 4, textAnchor: 'middle' }, index === 0 ? t('today') : weekday(row.date, language))
+          index % dayStep === 0 ? h('text', { key: `d${index}`, className: 'day-label', x: cx(index), y: height - 4, textAnchor: 'middle' }, index === 0 ? t('today') : weekday(row.date, language)) : null
         ]
       }),
-      h('line', { className: 'grid', x1: left, x2: width - right, y1: bandTop + band, y2: bandTop + band })),
-      at && hover !== null ? h('div', { className: 'weather-chart-tip', style: { left: Math.min(Math.max(cx(hover), 80), width - 60) } },
-        h('b', null, hover === 0 ? t('today') : weekday(at.date, language)),
-        h('span', null, `${t('high')} ${temperature(at.max, units.temperature)} · ${t('low')} ${temperature(at.min, units.temperature)}`),
-        h('span', null, `${t('precipitation')} ${precipitation(at.precipitation || 0, units.precipitation)}${at.precipitationProbability ? ` · ${at.precipitationProbability} %` : ''}`),
-        h('span', null, `${t('wind')} ${wind(at.windMax, units.wind)}${at.uvMax !== null ? ` · UV ${Math.round(at.uvMax)}` : ''}`)) : null)
+      h('line', { className: 'grid', x1: left, x2: width - right, y1: bandTop + band, y2: bandTop + band })))
   }
 
   return { HourChart, DayChart }

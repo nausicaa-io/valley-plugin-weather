@@ -20,6 +20,13 @@
   },
   "keepTabIcon": true,
   "settingsView": "weather.settings",
+  "provides": [
+    {
+      "id": "workspace.surface",
+      "kind": "extension",
+      "version": "1.0.0"
+    }
+  ],
   "settingsSchema": {
     "fields": [
       {

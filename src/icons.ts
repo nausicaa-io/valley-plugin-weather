@@ -50,3 +50,20 @@ export const HOME: Shape[] = [{ tag: 'path', d: 'M4 11l8-7 8 7M6 9.5V20h4.5v-5.5
 export const OPEN: Shape[] = [{ tag: 'path', d: 'M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5' }]
 export const PLUS: Shape[] = [{ tag: 'path', d: 'M12 5v14M5 12h14' }]
 export const MINUS: Shape[] = [{ tag: 'path', d: 'M5 12h14' }]
+export const PIN: Shape[] = [{ tag: 'path', d: 'M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z' }, { tag: 'circle', cx: 12, cy: 10, r: 2.3 }]
+export const SEARCH: Shape[] = [{ tag: 'circle', cx: 11, cy: 11, r: 6.5 }, { tag: 'path', d: 'M16 16l4.5 4.5' }]
+export const CLOSE: Shape[] = [{ tag: 'path', d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' }]
+export const PLAY: Shape[] = [{ tag: 'path', d: 'M8 5.5v13l10.5-6.5z' }]
+export const PAUSE: Shape[] = [{ tag: 'path', d: 'M9 5.5v13M15 5.5v13' }]
+
+/**
+ * A glyph as a `data:` SVG for a workspace tab icon. The host paints every shape in the icon colour
+ * and has no background fill, so a masked cloud is drawn as an outline there.
+ */
+export function glyphIconSrc(glyph: Glyph, isDay: boolean): string {
+  const shapes = glyphShapes(glyph, isDay).map(shape => {
+    const attrs = shape.tag === 'path' ? `d="${shape.d}"` : `cx="${shape.cx}" cy="${shape.cy}" r="${shape.r}"`
+    return `<${shape.tag} ${attrs}${shape.transform ? ` transform="${shape.transform}"` : ''}${shape.dot ? ' fill="currentColor"' : ''}/>`
+  }).join('')
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`)}`
+}
