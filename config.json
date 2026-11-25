@@ -25,6 +25,16 @@
       "id": "workspace.surface",
       "kind": "extension",
       "version": "1.0.0"
+    },
+    {
+      "id": "workspace.details",
+      "kind": "extension",
+      "version": "1.0.0"
+    },
+    {
+      "id": "metadata.plugin",
+      "kind": "extension",
+      "version": "1.0.0"
     }
   ],
   "settingsSchema": {

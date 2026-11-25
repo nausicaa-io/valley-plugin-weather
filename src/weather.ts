@@ -69,6 +69,8 @@ export function gridPositions(bounds: { south: number; west: number; north: numb
 export interface Forecast {
   latitude: number
   longitude: number
+  /** Metres above sea level of the grid cell Open-Meteo answered for, when it says. */
+  elevation: number | null
   timezone: string
   current: CurrentWeather
   hourly: HourWeather[]

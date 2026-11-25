@@ -12,6 +12,7 @@ import { createCharts } from './charts'
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
 import { glyphIconSrc, MINUS, PAUSE, PIN, PLAY, PLUS, SUNRISE, SUNSET, WIND_ARROW } from './icons'
 import { createWeatherMap, MAP_LAYERS, type MapLayer } from './map'
+import { publishPageDetails } from './details'
 import { allPlaces, readHome } from './places'
 import { clockTime, compass, placeDetails, precipitation, pressure, samePlace, temperature, unitChoice, weatherCode, wind, type Place } from './weather'
 
@@ -158,6 +159,10 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
       setTab(instanceId, { title: selected ? selected.name : t('manifest.name'), ...(sky && glyph ? { visual: { kind: 'icon', src: glyphIconSrc(glyph, sky.isDay) } as UiVisual } : {}) })
     }, [selected?.name, instanceId, glyph, sky?.isDay])
     React.useEffect(() => () => setTab(instanceId, null), [instanceId])
+    // The footer details and Properties Info read this page's place, forecast and map layer.
+    const loaded = state.data?.forecast ?? null
+    React.useEffect(() => { publishPageDetails(instanceId, selected ? { place: selected, forecast: loaded, layer } : null) }, [instanceId, selected?.latitude, selected?.longitude, selected?.name, loaded, layer])
+    React.useEffect(() => () => publishPageDetails(instanceId, null), [instanceId])
 
     const bar = h('div', { className: 'weather-page-bar' },
       h('span', { className: 'weather-page-bar-side', 'aria-hidden': true }),

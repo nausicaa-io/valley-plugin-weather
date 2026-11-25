@@ -5,6 +5,7 @@ import { instancePoint, placeInstance, registerWeatherPage } from '../src/page'
 import { registerWeatherSettings } from '../src/settings'
 import { fitView, project, zoomed } from '../src/map'
 import { niceStep } from '../src/charts'
+import { daylight, publishPageDetails, registerWeatherDetails } from '../src/details'
 import { placeFromAddress, savedPlaces } from '../src/weather'
 import { forecast, harness, place, settle, t } from './harness'
 
@@ -131,6 +132,39 @@ describe('weather page', () => {
     const view = h.show('weather.page', { navigation: {} })
     expect(view.container.textContent).toContain('Add a place to see its weather here.')
     expect(h.calls).toEqual([])
+  })
+})
+
+describe('details and metadata', () => {
+  it('lists the page facts for the footer and Properties Info, and the sources in Settings → Metadata', () => {
+    const h = harness({ home: zurich, places: [zurich, tokyo] })
+    const provided = new Map<string, Record<string, unknown>>()
+    h.api.interop.extensions.provide = ((contract: { id: string }, provider: Record<string, unknown>) => { provided.set(contract.id, provider); return () => {} }) as unknown as typeof h.api.interop.extensions.provide
+    const off = registerWeatherDetails(h.api, t)
+    const details = provided.get('workspace.details') as { items: { id: string }[]; defaultItems: string[]; getSnapshot(context: unknown): { items: Record<string, { text?: string }> } }
+    expect(details.items.map(item => item.id)).toEqual(expect.arrayContaining(['temperature', 'coordinates', 'elevation', 'timezone', 'source', 'mapData', 'daylight']))
+    expect(details.defaultItems).toEqual(['condition', 'temperature', 'updated'])
+    const context = { instanceId: 'place:47.3700,8.5500', selectedItemIds: [] }
+    expect(details.getSnapshot(context).items).toEqual({})
+    publishPageDetails(context.instanceId, { place: zurich, forecast, layer: 'wind' })
+    const items = details.getSnapshot(context).items
+    expect(items.place.text).toBe('Zürich')
+    expect(items.elevation.text).toBe('408 m')
+    expect(items.timezone.text).toBe('Europe/Zurich')
+    expect(items.source.text).toContain('Open-Meteo')
+    expect(items.mapData.text).toContain('OpenStreetMap')
+    expect(items.layer.text).toBe('Wind')
+    expect(items.temperature.text).toMatch(/°/)
+    publishPageDetails(context.instanceId, null)
+    expect(details.getSnapshot(context).items).toEqual({})
+    const metadata = provided.get('metadata.plugin') as { facts(): { id: string; value: string }[] }
+    const facts = Object.fromEntries(metadata.facts().map(fact => [fact.id, fact.value]))
+    expect(facts['weather.places']).toBe('2')
+    expect(facts['weather.home']).toBe('Zürich')
+    expect(facts['weather.source']).toContain('Open-Meteo')
+    expect(facts['weather.tiles']).toBe('tile.openstreetmap.org')
+    expect(daylight('2026-11-25T07:44', '2026-11-25T16:41')).toBe('8 h 57 min')
+    off()
   })
 })
 

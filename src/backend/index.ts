@@ -74,6 +74,7 @@ export function parseForecast(body: unknown, hours: number): Forecast {
   return {
     latitude: number(root.latitude),
     longitude: number(root.longitude),
+    elevation: optional(root.elevation),
     timezone: text(root.timezone),
     current: {
       time: now,

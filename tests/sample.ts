@@ -1,5 +1,5 @@
 export const SAMPLE = {
-  latitude: 47.376667, longitude: 8.543693, timezone: 'Europe/Zurich',
+  latitude: 47.376667, longitude: 8.543693, timezone: 'Europe/Zurich', elevation: 408,
   current: { time: '2026-11-25T09:15', temperature_2m: 1.6, apparent_temperature: -1.5, relative_humidity_2m: 92, is_day: 1, precipitation: 0.2, weather_code: 61, pressure_msl: 1014.4, wind_speed_10m: 6.7, wind_direction_10m: 16, wind_gusts_10m: 16.2 },
   hourly: {
     time: ['2026-11-25T08:00', '2026-11-25T09:00', '2026-11-25T10:00', '2026-11-25T11:00'],

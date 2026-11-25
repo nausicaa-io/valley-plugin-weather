@@ -3,6 +3,7 @@ import { CHART_CSS } from './charts'
 import { FENCE_CSS, registerWeatherFence } from './fence'
 import { MAP_CSS } from './map'
 import { PAGE_CSS, registerWeatherPage } from './page'
+import { registerWeatherDetails } from './details'
 import { PANEL_CSS, registerWeatherPanel } from './panel'
 import { SETTINGS_CSS, registerWeatherSettings } from './settings'
 import { SIDEBAR_CSS, registerWeatherSidebar } from './sidebar'
@@ -28,8 +29,9 @@ export function register(api: ValleyPluginApi) {
   registerWeatherPanel(api, { t })
   registerWeatherSidebar(api, { t })
   const offPage = registerWeatherPage(api, { t })
+  const offDetails = registerWeatherDetails(api, t)
   registerWeatherSettings(api, { t })
-  return () => { offFence(); offPage(); offCatalogs(); style.remove() }
+  return () => { offFence(); offPage(); offDetails(); offCatalogs(); style.remove() }
 }
 const plugin: ValleyPluginModule = { register }
 export default plugin

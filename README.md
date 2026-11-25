@@ -15,6 +15,8 @@ Places are chosen with the app's address search: type a city or address and clic
 
 The Weather page (from either sidebar) shows one place in full; its tab is named after the place and its icon shows the current sky. The first bar names the place. Below: the current conditions beside wind, gusts, humidity, precipitation, pressure, today's chance of rain, UV index, sunrise and sunset; the next 48 hours as a strip and a chart (temperature, feels-like, chance of precipitation, values on hover); the weather map with every place as a pin and an Open-Meteo layer of temperature, precipitation, wind or cloud cover over the shown area, now and for each of the next 24 hours (move the time slider or press Play to watch the forecast) (drag to pan, + and − or a pinch to zoom; a pin selects its place; the pin button under + and − hides or shows your places); and the next 16 days as a chart and a list. The page adapts down to phone widths.
 
+The footer details and the Properties Info of a Weather page can show the conditions, every current value, sunrise, sunset and daylight, the place with its coordinates, elevation and time zone, when it was updated, the map layer and the data sources (Open-Meteo, OpenStreetMap). Settings → Metadata lists Weather's sources, saved places, home place and units.
+
 ## Code block
 
 A `weather` code block shows the weather of a place:
