@@ -61,14 +61,15 @@ describe('weather fence view', () => {
     expect(host.querySelector('.weather-fence-place')!.textContent).toBe('45.98, 7.66')
     expect(host.querySelector('.weather-fence-hours')).toBeNull()
   })
-  it('falls back to the Default location and explains when there is none', async () => {
-    const view = mount(name => name === 'geocode' ? zurich : forecast, { defaultLocation: 'Zürich' })
+  it('falls back to the home place and explains when there is none', async () => {
+    const view = mount(() => forecast, { home: { name: 'Zürich', region: 'Zurich', country: 'Switzerland', latitude: 47.37, longitude: 8.55 } })
     const host = view.show('view: daily')
     await waitFor(() => expect(host.querySelectorAll('.weather-fence-day')).toHaveLength(2))
-    expect(view.calls[0]).toEqual(['geocode', { query: 'Zürich', language: 'en' }])
+    expect(view.calls).toEqual([['forecast', { latitude: 47.37, longitude: 8.55, days: 7, hours: 24 }]])
+    expect(host.querySelector('.weather-fence-title')!.textContent).toBe('Zürich')
     expect(host.querySelector('.weather-fence-now')).toBeNull()
     const empty = mount(() => forecast).show('view: current')
-    expect(empty.textContent).toContain('set a Default location')
+    expect(empty.textContent).toContain('choose a home place')
   })
   it('tries a failed load again after a minute', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

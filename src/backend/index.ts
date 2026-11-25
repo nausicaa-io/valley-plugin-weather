@@ -2,11 +2,15 @@ import type { PluginBackendApi } from '@valley/plugin-sdk'
 import { MAX_DAYS, MAX_HOURS, type DayWeather, type Forecast, type HourWeather, type Place } from '../weather'
 
 const FORECAST_HOST = 'api.open-meteo.com'
+/** OpenStreetMap's own tile server, free with attribution and a client that names itself. */
+const TILE_HOST = 'tile.openstreetmap.org'
+const TILE_CLIENT = 'Valley-Weather (+https://github.com/nausicaa-io/valley-plugin-weather)'
+export const MAX_TILE_ZOOM = 18
 const GEOCODING_HOST = 'geocoding-api.open-meteo.com'
 const FORECAST_TTL = 10 * 60_000
 const PLACE_TTL = 30 * 86_400_000
 const CURRENT = 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
-const HOURLY = 'temperature_2m,precipitation_probability,weather_code,is_day'
+const HOURLY = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m'
 const DAILY = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,wind_speed_10m_max,uv_index_max'
 const LANGUAGES = new Set(['en', 'de', 'es', 'fr', 'zh'])
 const MAX_PARALLEL = 2
@@ -45,9 +49,12 @@ export function parseForecast(body: unknown, hours: number): Forecast {
   const hourRows: HourWeather[] = times.map((time, index) => ({
     time,
     temperature: number(list(hourly.temperature_2m)[index]),
+    apparent: number(list(hourly.apparent_temperature)[index]),
     precipitationProbability: optional(list(hourly.precipitation_probability)[index]),
+    precipitation: optional(list(hourly.precipitation)[index]),
     code: number(list(hourly.weather_code)[index]),
-    isDay: list(hourly.is_day)[index] === 1
+    isDay: list(hourly.is_day)[index] === 1,
+    wind: optional(list(hourly.wind_speed_10m)[index])
   })).filter(row => row.time.slice(0, 13) >= hour && !Number.isNaN(row.temperature)).slice(0, hours)
   const dayRows: DayWeather[] = list(daily.time).map(text).map((date, index) => ({
     date,
@@ -164,7 +171,19 @@ export function register(api: PluginBackendApi, { rateLimitPauseMs = 2000 }: { r
     return pending
   }
 
+  /** One 256px map tile as base64 PNG for the page's map; the UI has no network of its own. */
+  const tile = async (raw: unknown): Promise<string> => {
+    const { z, x, y } = input(raw)
+    const whole = (value: unknown, limit: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < limit
+    if (!whole(z, MAX_TILE_ZOOM + 1) || !whole(x, 2 ** z) || !whole(y, 2 ** z)) throw new Error('invalidInput')
+    if (disposed) throw new Error('unavailable')
+    const result = await api.network.fetch({ url: `https://${TILE_HOST}/${z}/${x}/${y}.png`, headers: { 'User-Agent': TILE_CLIENT }, timeoutMs: 10_000, maxResponseBytes: 1_000_000 })
+    if (result.status !== 200) throw new Error('serviceError')
+    return result.bodyBase64
+  }
+
   const offs = [
+    api.rpc.handle('map.tile', tile),
     api.rpc.handle('geocode', geocode),
     api.rpc.handle('forecast', forecast)
   ]

@@ -6,24 +6,72 @@
     "backend": "runtime/backend.js"
   },
   "uiSlots": {
-    "left_sidebar": "weather.panel"
+    "left_sidebar": "weather.panel",
+    "right_sidebar": "weather.today",
+    "main_workspace": "weather.page"
   },
   "slotDefaults": {
     "left_sidebar": {
       "order": 230
+    },
+    "right_sidebar": {
+      "order": 90
     }
   },
+  "keepTabIcon": true,
+  "settingsView": "weather.settings",
   "settingsSchema": {
     "fields": [
       {
-        "key": "defaultLocation",
-        "label": "Default location",
-        "labelKey": "settings.defaultLocation.title",
-        "type": "text",
-        "default": "",
-        "placeholder": "Zürich",
-        "description": "Used by a weather code block that names no location. Weather data by Open-Meteo.com (CC BY 4.0); units follow Settings → Preferences → Units.",
-        "descriptionKey": "settings.defaultLocation.description"
+        "key": "home",
+        "label": "Home place",
+        "labelKey": "settings.home.title",
+        "type": "custom",
+        "settingsVisible": false,
+        "default": null,
+        "description": "The place the right sidebar opens with, and the place of a weather code block that names none.",
+        "descriptionKey": "settings.home.description",
+        "schema": {
+          "type": "union",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "region": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "country": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "latitude": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                },
+                "longitude": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                }
+              },
+              "required": [
+                "name",
+                "latitude",
+                "longitude"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
       },
       {
         "key": "places",
@@ -32,15 +80,44 @@
         "type": "custom",
         "settingsVisible": false,
         "default": [],
-        "description": "The places listed in the Weather sidebar, in their order.",
+        "description": "The places of the Weather sidebar and page, in their order.",
         "descriptionKey": "settings.places.description",
         "schema": {
           "type": "array",
+          "maxItems": 50,
           "items": {
-            "type": "string",
-            "maxLength": 100
-          },
-          "maxItems": 50
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "region": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "country": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "required": [
+              "name",
+              "latitude",
+              "longitude"
+            ],
+            "additionalProperties": false
+          }
         }
       }
     ]
@@ -49,7 +126,8 @@
     "network": {
       "hosts": [
         "api.open-meteo.com",
-        "geocoding-api.open-meteo.com"
+        "geocoding-api.open-meteo.com",
+        "tile.openstreetmap.org"
       ]
     },
     "cache": {
@@ -59,7 +137,8 @@
           "maxBytes": 1048576
         }
       ]
-    }
+    },
+    "addressSearch": true
   },
   "locales": {
     "en": "runtime/locales/en.json",

@@ -2,9 +2,18 @@
 
 Current weather, an hourly strip and daily forecasts in your notes, from the free [Open-Meteo](https://open-meteo.com/) API. No account, token or API key is needed.
 
-## Sidebar
+## Places
 
-Weather has its own icon in the Icon Rail. Its left-sidebar panel lists your places, each with the sky, the temperature and today's high and low; a click opens that place's forecast in the panel. Type a place in the search field and press Enter to add it (it is added only when Open-Meteo finds it). Right-click a place to move it up or down, copy a code block for it, or remove it. The places are kept in their order in the plugin settings; while the list is empty, the Default location is shown.
+Places are chosen with the app's address search: type a city or address and click one of the suggestions (with a small map); text typed without a pick is looked up with Open-Meteo's geocoding. The first place becomes the home place. Settings → Weather holds the home place and the list of places (set home, reorder, remove); its fields are drawn in the plugin's own page, so typing stays fast.
+
+## Sidebars
+
+- Left sidebar (its own Icon Rail icon): every place with the sky, the temperature and today's high and low; a click opens the forecast in the panel. Add a place opens the address search. Right-click a place to open it on the Weather page, set it as home, move it, copy a code block for it, or remove it.
+- Right sidebar: opens on the home place, so the weather is there from the start; the header switches to another place or adds one, and its button opens the Weather page. Without a home place it asks for one. To have it open with the app, keep Weather in Settings → Appearance → Plugin startup.
+
+## Page
+
+The Weather page (from either sidebar) shows one place in full: chips for every place on top, an OpenStreetMap map of all places with their sky and temperature (drag to pan, + and − or a pinch to zoom; a pin selects its place), the current conditions, a chart of the next 48 hours (temperature, feels-like, chance of precipitation, with values on hover), a chart of the next 16 days (low-to-high range and precipitation) and the day list.
 
 ## Code block
 
@@ -39,14 +48,15 @@ view: current
 | `name` | A title shown instead of the place name. |
 | `units` | `metric` or `imperial`; otherwise the app's Settings → Preferences → Units (temperature, wind, precipitation, pressure). |
 
-A block without a location uses the Default location from Settings → Weather. The block refreshes every 15 minutes while its note is shown. Times are the local time of the place, in the app's time format; the header names the place's time zone when it differs from the computer's.
+A block without a location uses the home place. The block refreshes every 15 minutes while its note is shown. Times are the local time of the place, in the app's time format; the header names the place's time zone when it differs from the computer's.
 
 ## Data
 
 - Forecast: `api.open-meteo.com/v1/forecast` with `timezone=auto`, always in metric units; the plugin converts to the chosen units.
-- Places: `geocoding-api.open-meteo.com/v1/search`.
+- Places: the app's address search (`api.ui.pickAddress`, `api.ui.settings.AddressField`; `addressSearch` permission), and `geocoding-api.open-meteo.com/v1/search` for typed text and code blocks.
+- Map tiles: `tile.openstreetmap.org`, read by the backend with a User-Agent naming the plugin, credited "© OpenStreetMap contributors"; Dark dims the same tiles.
 
-The package may reach only these two hosts. Forecasts are kept in memory for 10 minutes, places in the plugin cache for 30 days (a place that was not found for one day). Weather codes are the WMO interpretation codes Open-Meteo documents. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); every block credits it. The free API is for non-commercial use within its fair-use limits; when it answers with a rate limit, the block says so.
+The package may reach only these three hosts. Forecasts are kept in memory for 10 minutes, places in the plugin cache for 30 days (a place that was not found for one day). Weather codes are the WMO interpretation codes Open-Meteo documents. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); every block credits it. The free API is for non-commercial use within its fair-use limits; when it answers with a rate limit, the block says so.
 
 ## Development
 

@@ -8,6 +8,7 @@ export type WeatherView = 'forecast' | 'current' | 'hourly' | 'daily'
 export type WeatherTarget =
   | { kind: 'place'; query: string }
   | { kind: 'point'; latitude: number; longitude: number }
+  | { kind: 'saved'; place: Place }
 
 export type WeatherFence =
   | { kind: 'weather'; target: WeatherTarget | null; name: string; view: WeatherView; days: number; hours: number; system: 'metric' | 'imperial' | null }
@@ -28,7 +29,7 @@ export interface CurrentWeather {
   gusts: number
   windDirection: number
 }
-export interface HourWeather { time: string; temperature: number; precipitationProbability: number | null; code: number; isDay: boolean }
+export interface HourWeather { time: string; temperature: number; apparent: number; precipitationProbability: number | null; precipitation: number | null; code: number; isDay: boolean; wind: number | null }
 export interface DayWeather {
   date: string
   code: number
@@ -66,7 +67,7 @@ function coordinate(raw: string, limit: number): number | null {
 
 /**
  * ```weather``` fence: `location` (a place name) or `latitude` + `longitude`, else the
- * Default location setting; `view` forecast (current plus days), current, hourly or daily;
+ * home place; `view` forecast (current plus days), current, hourly or daily;
  * `days` 1–16 (default 7), `hours` 1–48 (default 24), `name` a title, `units` metric or imperial.
  */
 export function parseWeatherFence(code: string): WeatherFence {
@@ -202,4 +203,40 @@ export function hourLabel(local: string, format: '24h' | '12h'): string {
 export function weekday(date: string, language: string): string {
   const [year, month, day] = date.split('-').map(Number)
   return new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)))
+}
+
+const text = (value: unknown, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
+const finite = (value: unknown, limit: number) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit
+
+/** A saved place from settings, or null when it is not one. */
+export function savedPlace(raw: unknown): Place | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const name = text(value.name)
+  if (!name || !finite(value.latitude, 90) || !finite(value.longitude, 180)) return null
+  return { name, region: text(value.region), country: text(value.country), latitude: value.latitude as number, longitude: value.longitude as number }
+}
+/** The saved places in their order, without broken entries or two at the same spot. */
+export function savedPlaces(raw: unknown): Place[] {
+  const out: Place[] = []
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const place = savedPlace(entry)
+    if (place && !out.some(other => samePlace(other, place))) out.push(place)
+  }
+  return out.slice(0, 50)
+}
+/** Two places closer than about a kilometre are the same. */
+export const samePlace = (a: Place, b: Place) => Math.abs(a.latitude - b.latitude) < 0.01 && Math.abs(a.longitude - b.longitude) < 0.01
+/** A place as its title and the rest: "Zürich" · "Zurich, Switzerland". */
+export function placeDetails(place: Place): string {
+  const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  return [place.region && fold(place.region) !== fold(place.name) ? place.region : '', place.country].filter(Boolean).join(', ')
+}
+
+/** A picked address suggestion as a weather place: its own name, else its city, else the first part of its text. */
+export function placeFromAddress(value: { text: string; place?: { name?: string; city?: string; region?: string; country?: string; latitude: number; longitude: number } } | null): Place | null {
+  const picked = value?.place
+  if (!picked) return null
+  const name = text(picked.name) || text(picked.city) || text(value.text.split(',')[0])
+  return savedPlace({ name, region: picked.region ?? '', country: picked.country ?? '', latitude: picked.latitude, longitude: picked.longitude })
 }

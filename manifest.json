@@ -2,8 +2,8 @@
   "apiVersion": 5,
   "id": "weather",
   "name": "Weather",
-  "version": "1.1.0",
-  "description": "Current weather, hourly and daily forecasts from Open-Meteo in your notes.",
+  "version": "1.2.0",
+  "description": "Current weather, forecasts, a map and charts from Open-Meteo in your sidebars, a page and your notes.",
   "author": [
     "nausicaa"
   ],

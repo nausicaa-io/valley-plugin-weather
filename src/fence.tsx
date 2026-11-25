@@ -2,7 +2,7 @@
  * ```weather``` code block: live weather from Open-Meteo in a note.
  *
  *   ```weather
- *   location: Zürich      (a place name; or latitude + longitude; omit for the Default location setting)
+ *   location: Zürich      (a place name; or latitude + longitude; omit for the home place)
  *   view: forecast        (forecast = now, the next hours and the days; current, hourly or daily)
  *   days: 7               (1–16)
  *   hours: 24             (1–48)
@@ -16,8 +16,8 @@ import type { ValleyPluginApi } from '@valley/plugin-sdk'
 import codeBlockExamples from './codeBlockExamples.json'
 import { DROP, glyphShapes, SUNRISE, SUNSET, WIND_ARROW, type Shape } from './icons'
 import {
-  clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
-  type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence
+  clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
+  type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence, type WeatherTarget
 } from './weather'
 
 const REFRESH_MS = 15 * 60_000
@@ -25,9 +25,10 @@ const RETRY_MS = 60_000
 
 export const FENCE_CSS = `
 .weather-fence { container-type: inline-size; margin: 0.75em 0; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color); overflow: hidden; font-size: var(--small-font-size); color: var(--text-color); }
-.weather-fence svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.weather-fence svg .weather-mask { fill: var(--container-color); }
-.weather-fence svg .weather-dot { fill: currentColor; stroke: none; }
+.weather-svg { display: block; flex: none; }
+.weather-svg .weather-mask { fill: var(--weather-mask-bg, var(--container-color)); }
+.weather-svg .weather-dot { fill: currentColor; stroke: none; }
+.weather-fence { --weather-mask-bg: var(--container-color); }
 .weather-fence-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
 .weather-fence-title { font-weight: 600; color: var(--title-color); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weather-fence-place { color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -81,7 +82,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
   const problem = (error: unknown) => { const key = error instanceof Error ? error.message : ''; const text = t(key); return text === key ? t('serviceError') : text }
 
   function Icon({ shapes, size = 20, title }: { shapes: Shape[]; size?: number; title?: string }): Node {
-    return h('svg', { viewBox: '0 0 24 24', width: size, height: size, role: title ? 'img' : undefined, 'aria-label': title, 'aria-hidden': title ? undefined : true },
+    return h('svg', { className: 'weather-svg', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', role: title ? 'img' : undefined, 'aria-label': title, 'aria-hidden': title ? undefined : true },
       ...shapes.map((shape, index) => h(shape.tag, {
         key: index, d: shape.d, cx: shape.cx, cy: shape.cy, r: shape.r, transform: shape.transform,
         className: shape.mask ? 'weather-mask' : shape.dot ? 'weather-dot' : undefined
@@ -100,13 +101,13 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
       return () => { for (const off of offs) off() }
     }, [])
     const format = api.settings.core.get('timeFormat') === '12h' ? '12h' as const : '24h' as const
-    return { language: api.ui.language(), format, appUnits: api.settings.core.get('units'), defaultLocation: String(api.settings.get().defaultLocation ?? '').trim() }
+    return { language: api.ui.language(), format, appUnits: api.settings.core.get('units'), home: savedPlace(api.settings.get().home) }
   }
 
   type Loaded = { place: Place | null; forecast: Forecast }
-  function useWeather(fence: WeatherSpec, fallback: string, language: string, ref: { current: HTMLElement | null }) {
+  function useWeather(fence: WeatherSpec, home: Place | null, language: string, ref: { current: HTMLElement | null }) {
     const [state, setState] = React.useState<{ data?: Loaded; error?: string; at?: Date }>({})
-    const target = fence.target ?? (fallback ? { kind: 'place' as const, query: fallback } : null)
+    const target: WeatherTarget | null = fence.target ?? (home ? { kind: 'saved', place: home } : null)
     const key = JSON.stringify([target, fence.days, fence.hours, target?.kind === 'place' ? language : ''])
     React.useEffect(() => {
       if (!target) return
@@ -118,7 +119,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
           place = await api.backend.call<Place | null>('geocode', { query: target.query, language })
           if (!place) throw new Error('fence.noPlace')
           point = place
-        } else point = target
+        } else if (target.kind === 'saved') { place = target.place; point = target.place } else point = target
         const forecast = await api.backend.call<Forecast>('forecast', { latitude: point.latitude, longitude: point.longitude, days: fence.days, hours: fence.hours })
         return { place, forecast }
       }
@@ -197,11 +198,11 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
   function Weather({ fence }: { fence: WeatherSpec }): Node {
     const ref = React.useRef<HTMLDivElement>(null)
     const preferences = usePreferences()
-    const { state, target } = useWeather(fence, preferences.defaultLocation, preferences.language, ref)
+    const { state, target } = useWeather(fence, preferences.home, preferences.language, ref)
     const units = unitChoice(fence.system, preferences.appUnits)
     const data = state.data
     const place = data?.place
-    const typed = target?.kind === 'place' ? target.query : ''
+    const typed = target?.kind === 'place' ? target.query : target?.kind === 'saved' ? target.place.name : ''
     const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     // The place as written stays the title ("Zürich", not the geocoder's "Zurich"); the match's region and country follow it.
     const details = place ? [fold(place.name) === fold(typed) ? '' : place.name, place.region && fold(place.region) !== fold(place.name) ? place.region : '', place.country].filter(Boolean).join(', ') : ''
@@ -242,7 +243,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
     return h(Weather, { fence })
   }
 
-  return { Glyph, Icon, View, Weather, usePreferences, useWeather }
+  return { Days, Glyph, Hours, Icon, Now, View, Weather, usePreferences, useWeather }
 }
 
 export function registerWeatherFence(api: ValleyPluginApi, context: WeatherFenceContext): () => void {
