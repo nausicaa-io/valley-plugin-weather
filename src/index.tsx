@@ -1,5 +1,6 @@
 import type { ValleyPluginApi, ValleyPluginModule } from '@valley/plugin-sdk'
 import { FENCE_CSS, registerWeatherFence } from './fence'
+import { PANEL_CSS, registerWeatherPanel } from './panel'
 import en from '../locales/en.json'
 import de from '../locales/de.json'
 import es from '../locales/es.json'
@@ -11,10 +12,11 @@ export function register(api: ValleyPluginApi) {
   const t = (key: string) => { const result = api.ui.t(key); return result === key ? (en as Record<string, string>)[key] ?? key : result }
   const style = document.createElement('style')
   style.id = 'weather-fence-styles'
-  style.textContent = FENCE_CSS
+  style.textContent = FENCE_CSS + PANEL_CSS
   document.getElementById(style.id)?.remove()
   document.head.appendChild(style)
   const offFence = registerWeatherFence(api, { t })
+  registerWeatherPanel(api, { t })
   return () => { offFence(); offCatalogs(); style.remove() }
 }
 const plugin: ValleyPluginModule = { register }

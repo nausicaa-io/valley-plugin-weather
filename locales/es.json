@@ -78,5 +78,14 @@
   "wmo.95": "Tormenta",
   "wmo.96": "Tormenta con granizo débil",
   "wmo.99": "Tormenta con granizo fuerte",
-  "wmo.unknown": "Tiempo desconocido"
+  "wmo.unknown": "Tiempo desconocido",
+  "panel.add": "Añadir un lugar",
+  "panel.empty": "Añade un lugar arriba o define una ubicación predeterminada en Ajustes → Tiempo.",
+  "panel.duplicate": "{value} ya está en la lista.",
+  "menu.moveUp": "Subir",
+  "menu.moveDown": "Bajar",
+  "menu.remove": "Quitar",
+  "settings.places.title": "Lugares",
+  "settings.places.description": "Los lugares de la barra lateral del Tiempo, en su orden.",
+  "menu.copy": "Copiar bloque de código"
 }

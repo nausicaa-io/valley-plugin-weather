@@ -2,6 +2,10 @@
 
 Current weather, an hourly strip and daily forecasts in your notes, from the free [Open-Meteo](https://open-meteo.com/) API. No account, token or API key is needed.
 
+## Sidebar
+
+Weather has its own icon in the Icon Rail. Its left-sidebar panel lists your places, each with the sky, the temperature and today's high and low; a click opens that place's forecast in the panel. Type a place in the search field and press Enter to add it (it is added only when Open-Meteo finds it). Right-click a place to move it up or down, copy a code block for it, or remove it. The places are kept in their order in the plugin settings; while the list is empty, the Default location is shown.
+
 ## Code block
 
 A `weather` code block shows the weather of a place:

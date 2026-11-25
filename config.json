@@ -5,6 +5,14 @@
     "ui": "runtime/index.js",
     "backend": "runtime/backend.js"
   },
+  "uiSlots": {
+    "left_sidebar": "weather.panel"
+  },
+  "slotDefaults": {
+    "left_sidebar": {
+      "order": 230
+    }
+  },
   "settingsSchema": {
     "fields": [
       {
@@ -16,6 +24,24 @@
         "placeholder": "Zürich",
         "description": "Used by a weather code block that names no location. Weather data by Open-Meteo.com (CC BY 4.0); units follow Settings → Preferences → Units.",
         "descriptionKey": "settings.defaultLocation.description"
+      },
+      {
+        "key": "places",
+        "label": "Places",
+        "labelKey": "settings.places.title",
+        "type": "custom",
+        "settingsVisible": false,
+        "default": [],
+        "description": "The places listed in the Weather sidebar, in their order.",
+        "descriptionKey": "settings.places.description",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 50
+        }
       }
     ]
   },

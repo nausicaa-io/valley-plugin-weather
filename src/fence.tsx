@@ -24,7 +24,7 @@ const REFRESH_MS = 15 * 60_000
 const RETRY_MS = 60_000
 
 export const FENCE_CSS = `
-.weather-fence { margin: 0.75em 0; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color); overflow: hidden; font-size: var(--small-font-size); color: var(--text-color); }
+.weather-fence { container-type: inline-size; margin: 0.75em 0; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color); overflow: hidden; font-size: var(--small-font-size); color: var(--text-color); }
 .weather-fence svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .weather-fence svg .weather-mask { fill: var(--container-color); }
 .weather-fence svg .weather-dot { fill: currentColor; stroke: none; }
@@ -59,13 +59,21 @@ export const FENCE_CSS = `
 .weather-fence-foot { display: flex; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--border-light); color: var(--text-secondary); font-size: var(--smaller-font-size, 0.75rem); }
 .weather-fence-foot a { color: inherit; }
 .weather-fence-empty { padding: 10px 12px; color: var(--text-secondary); }
+@container (max-width: 440px) {
+  .weather-fence-facts { grid-template-columns: max-content; margin-left: 0; }
+  .weather-fence-days { grid-template-columns: max-content max-content max-content minmax(24px, 1fr) max-content; }
+  .weather-fence-day > span:nth-child(3) { display: none; }
+}
 `
 
 export interface WeatherFenceContext {
   t: (key: string) => string
 }
 
-export function registerWeatherFence(api: ValleyPluginApi, { t }: WeatherFenceContext): () => void {
+export type WeatherSpec = Extract<WeatherFence, { kind: 'weather' }>
+
+/** The weather views shared by the code block and the sidebar panel. */
+export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceContext) {
   const React = api.React
   const h = React.createElement
   type Node = ReturnType<typeof h>
@@ -96,7 +104,7 @@ export function registerWeatherFence(api: ValleyPluginApi, { t }: WeatherFenceCo
   }
 
   type Loaded = { place: Place | null; forecast: Forecast }
-  function useWeather(fence: Extract<WeatherFence, { kind: 'weather' }>, fallback: string, language: string, ref: { current: HTMLElement | null }) {
+  function useWeather(fence: WeatherSpec, fallback: string, language: string, ref: { current: HTMLElement | null }) {
     const [state, setState] = React.useState<{ data?: Loaded; error?: string; at?: Date }>({})
     const target = fence.target ?? (fallback ? { kind: 'place' as const, query: fallback } : null)
     const key = JSON.stringify([target, fence.days, fence.hours, target?.kind === 'place' ? language : ''])
@@ -186,7 +194,7 @@ export function registerWeatherFence(api: ValleyPluginApi, { t }: WeatherFenceCo
         h('span', null, temperature(row.max, units.temperature)))))
   }
 
-  function Weather({ fence }: { fence: Extract<WeatherFence, { kind: 'weather' }> }): Node {
+  function Weather({ fence }: { fence: WeatherSpec }): Node {
     const ref = React.useRef<HTMLDivElement>(null)
     const preferences = usePreferences()
     const { state, target } = useWeather(fence, preferences.defaultLocation, preferences.language, ref)
@@ -234,8 +242,13 @@ export function registerWeatherFence(api: ValleyPluginApi, { t }: WeatherFenceCo
     return h(Weather, { fence })
   }
 
+  return { Glyph, Icon, View, Weather, usePreferences, useWeather }
+}
+
+export function registerWeatherFence(api: ValleyPluginApi, context: WeatherFenceContext): () => void {
+  const { View } = createWeatherViews(api, context)
   return api.markdown.registerCodeBlockRenderer('weather', (code, el) => {
     el.classList.add('weather-fence-host')
-    return api.ui.renderReact(el, h(View, { code }))
+    return api.ui.renderReact(el, api.React.createElement(View, { code }))
   }, { examples: codeBlockExamples.weather })
 }

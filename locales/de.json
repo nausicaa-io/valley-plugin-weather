@@ -78,5 +78,14 @@
   "wmo.95": "Gewitter",
   "wmo.96": "Gewitter mit leichtem Hagel",
   "wmo.99": "Gewitter mit starkem Hagel",
-  "wmo.unknown": "Unbekanntes Wetter"
+  "wmo.unknown": "Unbekanntes Wetter",
+  "panel.add": "Ort hinzufügen",
+  "panel.empty": "Füge oben einen Ort hinzu oder lege unter Einstellungen → Wetter einen Standardort fest.",
+  "panel.duplicate": "{value} ist schon in der Liste.",
+  "menu.moveUp": "Nach oben",
+  "menu.moveDown": "Nach unten",
+  "menu.remove": "Entfernen",
+  "settings.places.title": "Orte",
+  "settings.places.description": "Die Orte in der Wetter-Seitenleiste, in ihrer Reihenfolge.",
+  "menu.copy": "Codeblock kopieren"
 }

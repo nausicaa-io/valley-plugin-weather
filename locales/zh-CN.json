@@ -78,5 +78,14 @@
   "wmo.95": "雷暴",
   "wmo.96": "雷暴伴小冰雹",
   "wmo.99": "雷暴伴大冰雹",
-  "wmo.unknown": "未知天气"
+  "wmo.unknown": "未知天气",
+  "panel.add": "添加地点",
+  "panel.empty": "请在上方添加地点，或在 设置 → 天气 中设置默认地点。",
+  "panel.duplicate": "{value} 已在列表中。",
+  "menu.moveUp": "上移",
+  "menu.moveDown": "下移",
+  "menu.remove": "移除",
+  "settings.places.title": "地点",
+  "settings.places.description": "天气侧边栏中列出的地点及其顺序。",
+  "menu.copy": "复制代码块"
 }

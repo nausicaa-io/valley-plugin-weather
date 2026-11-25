@@ -78,5 +78,14 @@
   "wmo.95": "Orage",
   "wmo.96": "Orage avec grêle faible",
   "wmo.99": "Orage avec grêle forte",
-  "wmo.unknown": "Temps inconnu"
+  "wmo.unknown": "Temps inconnu",
+  "panel.add": "Ajouter un lieu",
+  "panel.empty": "Ajoutez un lieu ci-dessus ou définissez un lieu par défaut dans Réglages → Météo.",
+  "panel.duplicate": "{value} est déjà dans la liste.",
+  "menu.moveUp": "Monter",
+  "menu.moveDown": "Descendre",
+  "menu.remove": "Retirer",
+  "settings.places.title": "Lieux",
+  "settings.places.description": "Les lieux de la barre latérale Météo, dans leur ordre.",
+  "menu.copy": "Copier le bloc de code"
 }

@@ -78,5 +78,14 @@
   "wmo.95": "Thunderstorm",
   "wmo.96": "Thunderstorm with slight hail",
   "wmo.99": "Thunderstorm with heavy hail",
-  "wmo.unknown": "Unknown weather"
+  "wmo.unknown": "Unknown weather",
+  "panel.add": "Add a place",
+  "panel.empty": "Add a place above, or set a Default location in Settings → Weather.",
+  "panel.duplicate": "{value} is already in the list.",
+  "menu.moveUp": "Move up",
+  "menu.moveDown": "Move down",
+  "menu.remove": "Remove",
+  "settings.places.title": "Places",
+  "settings.places.description": "The places listed in the Weather sidebar, in their order.",
+  "menu.copy": "Copy code block"
 }
