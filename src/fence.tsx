@@ -1,0 +1,241 @@
+/**
+ * ```weather``` code block: live weather from Open-Meteo in a note.
+ *
+ *   ```weather
+ *   location: Zürich      (a place name; or latitude + longitude; omit for the Default location setting)
+ *   view: forecast        (forecast = now, the next hours and the days; current, hourly or daily)
+ *   days: 7               (1–16)
+ *   hours: 24             (1–48)
+ *   name: Office          (optional title)
+ *   units: imperial       (optional; otherwise Settings → Preferences → Units)
+ *   ```
+ *
+ * The block refreshes every 15 minutes while its note is shown, and tries a failed load again after a minute. Only what Open-Meteo supplies is shown.
+ */
+import type { ValleyPluginApi } from '@valley/plugin-sdk'
+import codeBlockExamples from './codeBlockExamples.json'
+import { DROP, glyphShapes, SUNRISE, SUNSET, WIND_ARROW, type Shape } from './icons'
+import {
+  clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
+  type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence
+} from './weather'
+
+const REFRESH_MS = 15 * 60_000
+const RETRY_MS = 60_000
+
+export const FENCE_CSS = `
+.weather-fence { margin: 0.75em 0; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color); overflow: hidden; font-size: var(--small-font-size); color: var(--text-color); }
+.weather-fence svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.weather-fence svg .weather-mask { fill: var(--container-color); }
+.weather-fence svg .weather-dot { fill: currentColor; stroke: none; }
+.weather-fence-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
+.weather-fence-title { font-weight: 600; color: var(--title-color); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-fence-place { color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-fence-sub { margin-left: auto; flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.weather-fence-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 12px; border-bottom: 1px solid var(--border-light); }
+.weather-fence-now:last-child { border-bottom: none; }
+.weather-fence-main { display: flex; align-items: center; gap: 12px; }
+.weather-fence-temp { font-size: 2.2rem; line-height: 1; font-weight: 300; color: var(--title-color); font-variant-numeric: tabular-nums; }
+.weather-fence-desc { display: grid; gap: 2px; }
+.weather-fence-desc b { font-weight: 600; color: var(--title-color); }
+.weather-fence-quiet { color: var(--text-secondary); }
+.weather-fence-facts { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 16px; margin-left: auto; }
+.weather-fence-fact { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.weather-fence-fact > span:first-child { color: var(--text-secondary); }
+.weather-fence-hours { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border-light); scrollbar-width: thin; }
+.weather-fence-hours:last-child { border-bottom: none; }
+.weather-fence-hour { flex: 1 0 52px; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 4px; font-variant-numeric: tabular-nums; }
+.weather-fence-hour b { font-weight: 600; color: var(--title-color); }
+.weather-fence-pop { color: var(--text-secondary); font-size: var(--smaller-font-size, 0.75rem); min-height: 1.2em; }
+.weather-fence-days { display: grid; grid-template-columns: max-content max-content minmax(3.2em, max-content) max-content minmax(60px, 1fr) max-content; column-gap: 10px; }
+.weather-fence-day { display: contents; }
+.weather-fence-day > span { padding: 6px 0; border-bottom: 1px solid var(--border-light); display: flex; align-items: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.weather-fence-day:last-child > span { border-bottom: none; }
+.weather-fence-day > span:first-child { padding-left: 12px; min-width: 3.5em; }
+.weather-fence-day > span:last-child { padding-right: 12px; justify-content: flex-end; }
+.weather-fence-day .weather-fence-min { color: var(--text-secondary); justify-content: flex-end; }
+.weather-fence-bar { position: relative; width: 100%; height: 4px; border-radius: 2px; background: var(--border-light); }
+.weather-fence-bar > i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--text-secondary); }
+.weather-fence-foot { display: flex; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--border-light); color: var(--text-secondary); font-size: var(--smaller-font-size, 0.75rem); }
+.weather-fence-foot a { color: inherit; }
+.weather-fence-empty { padding: 10px 12px; color: var(--text-secondary); }
+`
+
+export interface WeatherFenceContext {
+  t: (key: string) => string
+}
+
+export function registerWeatherFence(api: ValleyPluginApi, { t }: WeatherFenceContext): () => void {
+  const React = api.React
+  const h = React.createElement
+  type Node = ReturnType<typeof h>
+  const say = (key: string, value?: string) => t(key).replace('{value}', value ?? '')
+  const problem = (error: unknown) => { const key = error instanceof Error ? error.message : ''; const text = t(key); return text === key ? t('serviceError') : text }
+
+  function Icon({ shapes, size = 20, title }: { shapes: Shape[]; size?: number; title?: string }): Node {
+    return h('svg', { viewBox: '0 0 24 24', width: size, height: size, role: title ? 'img' : undefined, 'aria-label': title, 'aria-hidden': title ? undefined : true },
+      ...shapes.map((shape, index) => h(shape.tag, {
+        key: index, d: shape.d, cx: shape.cx, cy: shape.cy, r: shape.r, transform: shape.transform,
+        className: shape.mask ? 'weather-mask' : shape.dot ? 'weather-dot' : undefined
+      })))
+  }
+  const Glyph = ({ code, isDay, size }: { code: number; isDay: boolean; size?: number }) => {
+    const wmo = weatherCode(code)
+    return h(Icon, { shapes: glyphShapes(wmo.glyph, isDay), size, title: t(wmo.key) })
+  }
+
+  /** Re-renders when the language, this plugin's settings or the app's settings change. */
+  function usePreferences() {
+    const [, bump] = React.useReducer((value: number) => value + 1, 0)
+    React.useEffect(() => {
+      const offs = [api.ui.onLanguageChanged(bump), api.settings.subscribe(bump), api.settings.core.subscribe(bump)]
+      return () => { for (const off of offs) off() }
+    }, [])
+    const format = api.settings.core.get('timeFormat') === '12h' ? '12h' as const : '24h' as const
+    return { language: api.ui.language(), format, appUnits: api.settings.core.get('units'), defaultLocation: String(api.settings.get().defaultLocation ?? '').trim() }
+  }
+
+  type Loaded = { place: Place | null; forecast: Forecast }
+  function useWeather(fence: Extract<WeatherFence, { kind: 'weather' }>, fallback: string, language: string, ref: { current: HTMLElement | null }) {
+    const [state, setState] = React.useState<{ data?: Loaded; error?: string; at?: Date }>({})
+    const target = fence.target ?? (fallback ? { kind: 'place' as const, query: fallback } : null)
+    const key = JSON.stringify([target, fence.days, fence.hours, target?.kind === 'place' ? language : ''])
+    React.useEffect(() => {
+      if (!target) return
+      let alive = true
+      const load = async (): Promise<Loaded> => {
+        let place: Place | null = null
+        let point: { latitude: number; longitude: number }
+        if (target.kind === 'place') {
+          place = await api.backend.call<Place | null>('geocode', { query: target.query, language })
+          if (!place) throw new Error('fence.noPlace')
+          point = place
+        } else point = target
+        const forecast = await api.backend.call<Forecast>('forecast', { latitude: point.latitude, longitude: point.longitude, days: fence.days, hours: fence.hours })
+        return { place, forecast }
+      }
+      const view = ref.current?.ownerDocument.defaultView ?? window
+      const shown = () => Boolean(ref.current?.isConnected) && ref.current!.ownerDocument.visibilityState === 'visible'
+      let retry = 0
+      // A failed load is tried again after a minute; a shown block refreshes every 15 minutes.
+      const run = () => {
+        view.clearTimeout(retry)
+        load().then(data => { if (alive) setState({ data, at: new Date() }) }, error => {
+          if (!alive) return
+          setState(previous => ({ ...previous, error: problem(error) }))
+          retry = view.setTimeout(() => { if (alive && shown()) run() }, RETRY_MS)
+        })
+      }
+      setState({})
+      run()
+      const timer = view.setInterval(() => { if (shown()) run() }, REFRESH_MS)
+      return () => { alive = false; view.clearInterval(timer); view.clearTimeout(retry) }
+    }, [key])
+    return { state, target }
+  }
+
+  function Now({ forecast, units, today, format }: { forecast: Forecast; units: UnitChoice; today?: DayWeather; format: '24h' | '12h' }): Node {
+    const now = forecast.current
+    const wmo = weatherCode(now.code)
+    const fact = (label: string, value: Node | string, icon?: Shape[]) => h('div', { className: 'weather-fence-fact' },
+      h('span', null, label), icon ? h(Icon, { shapes: icon, size: 14 }) : null, h('span', null, value))
+    const windArrow = h('span', { style: { display: 'inline-flex', transform: `rotate(${now.windDirection}deg)` } }, h(Icon, { shapes: WIND_ARROW, size: 14 }))
+    return h('div', { className: 'weather-fence-now' },
+      h('div', { className: 'weather-fence-main' },
+        h(Glyph, { code: now.code, isDay: now.isDay, size: 44 }),
+        h('span', { className: 'weather-fence-temp' }, temperature(now.temperature, units.temperature)),
+        h('div', { className: 'weather-fence-desc' },
+          h('b', null, t(wmo.key)),
+          h('span', { className: 'weather-fence-quiet' }, `${t('feelsLike')} ${temperature(now.apparent, units.temperature)}`),
+          today ? h('span', { className: 'weather-fence-quiet' }, `${t('high')} ${temperature(today.max, units.temperature)} · ${t('low')} ${temperature(today.min, units.temperature)}`) : null)),
+      h('div', { className: 'weather-fence-facts' },
+        fact(t('wind'), h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, windArrow, `${wind(now.wind, units.wind)} ${t(compass(now.windDirection))}`)),
+        fact(t('gusts'), wind(now.gusts, units.wind)),
+        fact(t('humidity'), `${Math.round(now.humidity)} %`),
+        fact(t('precipitation'), precipitation(now.precipitation, units.precipitation)),
+        fact(t('pressure'), pressure(now.pressure, units.pressure)),
+        today?.sunrise && today.sunset
+          ? fact(t('sun'), h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+            h(Icon, { shapes: SUNRISE, size: 14, title: t('sunrise') }), clockTime(today.sunrise, format),
+            h(Icon, { shapes: SUNSET, size: 14, title: t('sunset') }), clockTime(today.sunset, format)))
+          : null))
+  }
+
+  function Hours({ rows, units, format }: { rows: HourWeather[]; units: UnitChoice; format: '24h' | '12h' }): Node {
+    if (!rows.length) return h('div', { className: 'weather-fence-empty' }, t('empty'))
+    return h('div', { className: 'weather-fence-hours', role: 'list', 'aria-label': t('hourly') },
+      rows.map((row, index) => h('div', { key: row.time, className: 'weather-fence-hour', role: 'listitem' },
+        h('span', { className: 'weather-fence-quiet' }, index === 0 ? t('now') : hourLabel(row.time, format)),
+        h(Glyph, { code: row.code, isDay: row.isDay, size: 22 }),
+        h('b', null, temperature(row.temperature, units.temperature)),
+        h('span', { className: 'weather-fence-pop' }, row.precipitationProbability ? `${row.precipitationProbability} %` : ''))))
+  }
+
+  function Days({ rows, units, language }: { rows: DayWeather[]; units: UnitChoice; language: string }): Node {
+    if (!rows.length) return h('div', { className: 'weather-fence-empty' }, t('empty'))
+    const low = Math.min(...rows.map(row => row.min)), high = Math.max(...rows.map(row => row.max))
+    const span = Math.max(high - low, 1)
+    return h('div', { className: 'weather-fence-days', role: 'list', 'aria-label': t('daily') },
+      rows.map((row, index) => h('div', { key: row.date, className: 'weather-fence-day', role: 'listitem' },
+        h('span', null, index === 0 ? t('today') : weekday(row.date, language)),
+        h('span', null, h(Glyph, { code: row.code, isDay: true, size: 20 })),
+        h('span', { className: 'weather-fence-quiet', title: precipitation(row.precipitation, units.precipitation) },
+          row.precipitationProbability ? h(React.Fragment, null, h(Icon, { shapes: DROP, size: 12 }), ` ${row.precipitationProbability} %`) : ''),
+        h('span', { className: 'weather-fence-min' }, temperature(row.min, units.temperature)),
+        h('span', null, h('span', { className: 'weather-fence-bar' }, h('i', { style: { left: `${(row.min - low) / span * 100}%`, right: `${(high - row.max) / span * 100}%` } }))),
+        h('span', null, temperature(row.max, units.temperature)))))
+  }
+
+  function Weather({ fence }: { fence: Extract<WeatherFence, { kind: 'weather' }> }): Node {
+    const ref = React.useRef<HTMLDivElement>(null)
+    const preferences = usePreferences()
+    const { state, target } = useWeather(fence, preferences.defaultLocation, preferences.language, ref)
+    const units = unitChoice(fence.system, preferences.appUnits)
+    const data = state.data
+    const place = data?.place
+    const typed = target?.kind === 'place' ? target.query : ''
+    const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    // The place as written stays the title ("Zürich", not the geocoder's "Zurich"); the match's region and country follow it.
+    const details = place ? [fold(place.name) === fold(typed) ? '' : place.name, place.region && fold(place.region) !== fold(place.name) ? place.region : '', place.country].filter(Boolean).join(', ') : ''
+    const point = target?.kind === 'point' ? `${target.latitude.toFixed(2)}, ${target.longitude.toFixed(2)}` : ''
+    const title = fence.name || typed || point
+    const subtitle = fence.name ? [typed, details].filter(Boolean).join(', ') || point : details
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const asOf = data ? `${t('asOf')} ${clockTime(data.forecast.current.time, preferences.format)}${data.forecast.timezone && data.forecast.timezone !== localZone ? ` ${data.forecast.timezone.split('/').pop()!.replace(/_/g, ' ')}` : ''}` : ''
+    const body = (): Node | Node[] => {
+      if (!target) return h('div', { className: 'weather-fence-empty' }, t('fence.needLocation'))
+      if (state.error && !data) return h('div', { className: 'weather-fence-empty' }, state.error.replace('{value}', typed || point))
+      if (!data) return h('div', { className: 'weather-fence-empty' }, t('fence.loading'))
+      const { forecast } = data
+      switch (fence.view) {
+        case 'current': return h(Now, { forecast, units, today: forecast.daily[0], format: preferences.format })
+        case 'hourly': return h(Hours, { rows: forecast.hourly, units, format: preferences.format })
+        case 'daily': return h(Days, { rows: forecast.daily, units, language: preferences.language })
+        default: return [
+          h(Now, { key: 'now', forecast, units, today: forecast.daily[0], format: preferences.format }),
+          h(Hours, { key: 'hours', rows: forecast.hourly, units, format: preferences.format }),
+          h(Days, { key: 'days', rows: forecast.daily, units, language: preferences.language })
+        ]
+      }
+    }
+    return h('div', { ref, className: 'weather-fence', 'data-view': fence.view },
+      h('div', { className: 'weather-fence-head' },
+        h('span', { className: 'weather-fence-title' }, title || t('manifest.name')),
+        subtitle ? h('span', { className: 'weather-fence-place' }, subtitle) : null,
+        h('span', { className: 'weather-fence-sub', title: units.temperature !== 'c' ? temperatureSymbol(units.temperature) : undefined }, asOf)),
+      body(),
+      h('div', { className: 'weather-fence-foot' },
+        h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noreferrer' }, t('attribution'))))
+  }
+
+  function View({ code }: { code: string }): Node {
+    const fence = React.useMemo(() => parseWeatherFence(code), [code])
+    if (fence.kind === 'error') return h('div', { className: 'weather-fence' }, h('div', { className: 'weather-fence-empty' }, say(fence.key, fence.value)))
+    return h(Weather, { fence })
+  }
+
+  return api.markdown.registerCodeBlockRenderer('weather', (code, el) => {
+    el.classList.add('weather-fence-host')
+    return api.ui.renderReact(el, h(View, { code }))
+  }, { examples: codeBlockExamples.weather })
+}

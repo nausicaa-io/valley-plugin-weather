@@ -1,0 +1,45 @@
+{
+  "icon": "icon.svg",
+  "main": "runtime/index.js",
+  "runtime": {
+    "ui": "runtime/index.js",
+    "backend": "runtime/backend.js"
+  },
+  "settingsSchema": {
+    "fields": [
+      {
+        "key": "defaultLocation",
+        "label": "Default location",
+        "labelKey": "settings.defaultLocation.title",
+        "type": "text",
+        "default": "",
+        "placeholder": "Zürich",
+        "description": "Used by a weather code block that names no location. Weather data by Open-Meteo.com (CC BY 4.0); units follow Settings → Preferences → Units.",
+        "descriptionKey": "settings.defaultLocation.description"
+      }
+    ]
+  },
+  "permissions": {
+    "network": {
+      "hosts": [
+        "api.open-meteo.com",
+        "geocoding-api.open-meteo.com"
+      ]
+    },
+    "cache": {
+      "namespaces": [
+        {
+          "id": "places",
+          "maxBytes": 1048576
+        }
+      ]
+    }
+  },
+  "locales": {
+    "en": "runtime/locales/en.json",
+    "de": "runtime/locales/de.json",
+    "es": "runtime/locales/es.json",
+    "fr": "runtime/locales/fr.json",
+    "zh-CN": "runtime/locales/zh-CN.json"
+  }
+}

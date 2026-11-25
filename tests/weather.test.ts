@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { PluginBackendApi } from '@valley/plugin-sdk'
+import { json, parseForecast, parsePlace, register } from '../src/backend/index'
+import { beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, weatherCode, wind, WMO } from '../src/weather'
+import examples from '../src/codeBlockExamples.json'
+import en from '../locales/en.json'
+import de from '../locales/de.json'
+import es from '../locales/es.json'
+import fr from '../locales/fr.json'
+import zh from '../locales/zh-CN.json'
+
+const catalogs = { en, de, es, fr, zh } as Record<string, Record<string, string>>
+import { SAMPLE } from './sample'
+
+const base64 = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+
+describe('weather code block', () => {
+  it('reads a place, coordinates and the defaults', () => {
+    expect(parseWeatherFence('location: Zürich')).toEqual({ kind: 'weather', target: { kind: 'place', query: 'Zürich' }, name: '', view: 'forecast', days: 7, hours: 24, system: null })
+    expect(parseWeatherFence('')).toMatchObject({ kind: 'weather', target: null })
+    expect(parseWeatherFence('name: Summit\nlatitude: 45.9763\nlongitude: 7.6586\nview: current\nunits: Imperial')).toEqual({
+      kind: 'weather', target: { kind: 'point', latitude: 45.9763, longitude: 7.6586 }, name: 'Summit', view: 'current', days: 7, hours: 24, system: 'imperial'
+    })
+    expect(parseWeatherFence('city: Tokyo\nview: hourly\nhours: 12\ndays: 16')).toMatchObject({ target: { kind: 'place', query: 'Tokyo' }, view: 'hourly', hours: 12, days: 16 })
+  })
+  it('refuses malformed blocks with the offending value', () => {
+    expect(parseWeatherFence('location: Bern\nview: radar')).toEqual({ kind: 'error', key: 'fence.badView', value: 'radar' })
+    expect(parseWeatherFence('location: Bern\ndays: 17')).toEqual({ kind: 'error', key: 'fence.badDays', value: '17' })
+    expect(parseWeatherFence('location: Bern\nhours: 0')).toEqual({ kind: 'error', key: 'fence.badHours', value: '0' })
+    expect(parseWeatherFence('location: Bern\nunits: kelvin')).toEqual({ kind: 'error', key: 'fence.badUnits', value: 'kelvin' })
+    expect(parseWeatherFence('latitude: 91\nlongitude: 8')).toEqual({ kind: 'error', key: 'fence.badCoordinates', value: '91, 8' })
+    expect(parseWeatherFence('latitude: 47')).toEqual({ kind: 'error', key: 'fence.badCoordinates', value: '47, ?' })
+  })
+  it('parses every example and labels it in every locale', () => {
+    for (const example of examples.weather) {
+      expect(parseWeatherFence(example.code).kind).toBe('weather')
+      for (const catalog of Object.values(catalogs)) expect(catalog[example.labelKey]).toBeTruthy()
+    }
+  })
+  it('has the same keys in every catalog, with every weather code and error', () => {
+    const keys = Object.keys(en).sort()
+    for (const catalog of Object.values(catalogs)) expect(Object.keys(catalog).sort()).toEqual(keys)
+    for (const code of Object.keys(WMO)) expect(en).toHaveProperty(`wmo.${code}`)
+    for (const key of ['serviceError', 'rateLimit', 'unavailable', 'invalidResponse', 'badRequest', 'fence.noPlace', 'fence.needLocation']) expect(en).toHaveProperty(key)
+    for (const value of Object.values(de)) expect(value).not.toMatch(/�/)
+  })
+})
+
+describe('units and formatting', () => {
+  it('converts from the metric answer', () => {
+    expect(temperature(-0.4, 'c')).toBe('0°')
+    expect(temperature(20, 'f')).toBe('68°')
+    expect(temperature(0, 'k')).toBe('273 K')
+    expect(wind(36, 'ms')).toBe('10 m/s')
+    expect(wind(16.09344, 'mph')).toBe('10 mph')
+    expect(wind(18.52, 'kn')).toBe('10 kn')
+    expect(wind(30, 'bft')).toBe('5 Bft')
+    expect(precipitation(2.34, 'mm')).toBe('2.3 mm')
+    expect(precipitation(25.4, 'in')).toBe('1 in')
+    expect(pressure(1013.25, 'hpa')).toBe('1013 hPa')
+    expect(pressure(1013.25, 'inhg')).toBe('29.92 inHg')
+    expect(beaufort(0.5)).toBe(0)
+    expect(beaufort(120)).toBe(12)
+  })
+  it('follows the app units unless the block names a system', () => {
+    expect(unitChoice(null, { temperature: 'f', wind: 'kn', precipitation: 'in', pressure: 'bar' })).toEqual({ temperature: 'f', wind: 'kn', precipitation: 'in', pressure: 'bar' })
+    expect(unitChoice('metric', { temperature: 'f' })).toEqual({ temperature: 'c', wind: 'kmh', precipitation: 'mm', pressure: 'hpa' })
+    expect(unitChoice(null, undefined).temperature).toBe('c')
+  })
+  it('formats local times, compass points and codes', () => {
+    expect(clockTime('2026-11-25T07:40', '24h')).toBe('07:40')
+    expect(clockTime('2026-11-25T16:42', '12h')).toBe('4:42 PM')
+    expect(hourLabel('2026-11-25T00:00', '12h')).toBe('12 AM')
+    expect(compass(16)).toBe('dir.N')
+    expect(compass(230)).toBe('dir.SW')
+    expect(compass(350)).toBe('dir.N')
+    expect(weatherCode(61)).toEqual({ key: 'wmo.61', glyph: 'rain' })
+    expect(weatherCode(42).key).toBe('wmo.unknown')
+  })
+})
+
+describe('Open-Meteo answers', () => {
+  it('reads UTF-8 bodies', () => {
+    expect(json(base64({ name: 'Zürich' }))).toEqual({ name: 'Zürich' })
+  })
+  it('reads the first geocoding match and no match', () => {
+    expect(parsePlace({ results: [{ name: 'Zürich', admin1: 'Zurich', country: 'Switzerland', latitude: 47.36667, longitude: 8.55 }] }))
+      .toEqual({ name: 'Zürich', region: 'Zurich', country: 'Switzerland', latitude: 47.36667, longitude: 8.55 })
+    expect(parsePlace({ generationtime_ms: 0.3 })).toBeNull()
+  })
+  it('drops past hours and keeps missing probabilities empty', () => {
+    const forecast = parseForecast(SAMPLE, 24)
+    expect(forecast.current).toMatchObject({ time: '2026-11-25T09:15', temperature: 1.6, code: 61, isDay: true, windDirection: 16 })
+    expect(forecast.hourly.map(row => row.time)).toEqual(['2026-11-25T09:00', '2026-11-25T10:00', '2026-11-25T11:00'])
+    expect(forecast.hourly[2].precipitationProbability).toBeNull()
+    expect(parseForecast(SAMPLE, 1).hourly).toHaveLength(1)
+    expect(forecast.daily[0]).toEqual({ date: '2026-11-25', code: 61, max: 4.1, min: -0.4, precipitation: 2.3, precipitationProbability: 80, sunrise: '2026-11-25T07:40', sunset: '2026-11-25T16:42', windMax: 12.4, uvMax: 0.9 })
+    expect(() => parseForecast({}, 24)).toThrow('invalidResponse')
+  })
+})
+
+describe('backend', () => {
+  function backend(answer: (url: string) => { status: number; body: unknown }) {
+    const handlers = new Map<string, (payload: unknown) => unknown>()
+    const store = new Map<string, unknown>()
+    const urls: string[] = []
+    const api = {
+      rpc: { handle: (name: string, fn: (payload: unknown) => unknown) => { handlers.set(name, fn); return () => handlers.delete(name) } },
+      network: {
+        fetch: vi.fn(async ({ url }: { url: string }) => { urls.push(url); const { status, body } = answer(url); return { status, headers: {}, bodyBase64: base64(body) } }),
+        cancel: vi.fn(async () => true)
+      },
+      cache: { get: async (ns: string, key: string) => store.get(`${ns}/${key}`), set: async (ns: string, key: string, value: unknown) => { store.set(`${ns}/${key}`, value) } }
+    }
+    const dispose = register(api as unknown as PluginBackendApi, { rateLimitPauseMs: 0 })
+    return { call: (name: string, payload: unknown) => Promise.resolve(handlers.get(name)!(payload)), urls, dispose, handlers, api }
+  }
+
+  it('geocodes once per query and language, and remembers a miss', async () => {
+    const host = backend(url => url.includes('Nowhere') ? { status: 200, body: {} } : { status: 200, body: { results: [{ name: 'Zürich', country: 'Schweiz', latitude: 47.37, longitude: 8.55 }] } })
+    expect(await host.call('geocode', { query: 'Zürich', language: 'de' })).toMatchObject({ name: 'Zürich', country: 'Schweiz' })
+    await host.call('geocode', { query: ' zürich ', language: 'de' })
+    expect(await host.call('geocode', { query: 'Nowhere', language: 'xx' })).toBeNull()
+    expect(await host.call('geocode', { query: 'Nowhere', language: 'xx' })).toBeNull()
+    expect(host.urls).toHaveLength(2)
+    expect(host.urls[0]).toMatch(/^https:\/\/geocoding-api\.open-meteo\.com\/v1\/search\?name=Z%C3%BCrich&count=1&language=de&format=json$/)
+    expect(host.urls[1]).toContain('language=en')
+  })
+  it('asks for the forecast in metric units with the local time zone and caches it', async () => {
+    const host = backend(() => ({ status: 200, body: SAMPLE }))
+    const first = await host.call('forecast', { latitude: 47.3769, longitude: 8.5417, days: 3, hours: 12 })
+    await host.call('forecast', { latitude: 47.3769, longitude: 8.5417, days: 3, hours: 12 })
+    expect(host.urls).toHaveLength(1)
+    const url = new URL(host.urls[0])
+    expect(url.host).toBe('api.open-meteo.com')
+    expect(url.searchParams.get('timezone')).toBe('auto')
+    expect(url.searchParams.get('forecast_days')).toBe('3')
+    expect(url.searchParams.get('forecast_hours')).toBe('13')
+    expect(url.searchParams.has('temperature_unit')).toBe(false)
+    expect(first).toMatchObject({ timezone: 'Europe/Zurich' })
+  })
+  it('names rate limits and refuses bad input', async () => {
+    const host = backend(() => ({ status: 429, body: {} }))
+    await expect(host.call('forecast', { latitude: 1, longitude: 2 })).rejects.toThrow('rateLimit')
+    expect(host.urls).toHaveLength(2)
+    await expect(host.call('forecast', { latitude: 1, longitude: 2 })).rejects.toThrow('rateLimit')
+    expect(host.urls).toHaveLength(4)
+    await expect(host.call('forecast', { latitude: 95, longitude: 2 })).rejects.toThrow('invalidInput')
+    await expect(host.call('forecast', { latitude: 1, longitude: 2, days: 17 })).rejects.toThrow('invalidInput')
+    await expect(host.call('geocode', { query: '' })).rejects.toThrow('invalidInput')
+  })
+  it('asks a 429 once more and runs at most two requests at once', async () => {
+    let calls = 0
+    const host = backend(() => ({ status: ++calls === 1 ? 429 : 200, body: SAMPLE }))
+    expect(await host.call('forecast', { latitude: 1, longitude: 2 })).toMatchObject({ timezone: 'Europe/Zurich' })
+    expect(host.urls).toHaveLength(2)
+    let open = 0, most = 0
+    const gate = backend(() => ({ status: 200, body: SAMPLE }))
+    const slow = vi.fn(async () => { open++; most = Math.max(most, open); await new Promise(r => setTimeout(r, 5)); open--; return { status: 200, headers: {}, bodyBase64: base64(SAMPLE) } })
+    gate.api.network.fetch = slow
+    await Promise.all([1, 2, 3, 4, 5, 6].map(latitude => gate.call('forecast', { latitude, longitude: 2 })))
+    expect(slow).toHaveBeenCalledTimes(6)
+    expect(most).toBe(2)
+  })
+  it('removes its handlers on unload', async () => {
+    const host = backend(() => ({ status: 200, body: SAMPLE }))
+    await host.dispose()
+    expect(host.handlers.size).toBe(0)
+  })
+})

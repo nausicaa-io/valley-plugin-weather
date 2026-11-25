@@ -1,0 +1,205 @@
+import { parseFenceParams } from '@valley/plugin-sdk/fenceParams'
+
+export const MAX_DAYS = 16
+export const MAX_HOURS = 48
+
+export type WeatherView = 'forecast' | 'current' | 'hourly' | 'daily'
+
+export type WeatherTarget =
+  | { kind: 'place'; query: string }
+  | { kind: 'point'; latitude: number; longitude: number }
+
+export type WeatherFence =
+  | { kind: 'weather'; target: WeatherTarget | null; name: string; view: WeatherView; days: number; hours: number; system: 'metric' | 'imperial' | null }
+  | { kind: 'error'; key: string; value?: string }
+
+export interface Place { name: string; region: string; country: string; latitude: number; longitude: number }
+
+export interface CurrentWeather {
+  time: string
+  temperature: number
+  apparent: number
+  humidity: number
+  precipitation: number
+  code: number
+  isDay: boolean
+  pressure: number
+  wind: number
+  gusts: number
+  windDirection: number
+}
+export interface HourWeather { time: string; temperature: number; precipitationProbability: number | null; code: number; isDay: boolean }
+export interface DayWeather {
+  date: string
+  code: number
+  max: number
+  min: number
+  precipitation: number
+  precipitationProbability: number | null
+  sunrise: string
+  sunset: string
+  windMax: number
+  uvMax: number | null
+}
+/** One Open-Meteo answer in its metric units (°C, km/h, mm, hPa); the view converts. */
+export interface Forecast {
+  latitude: number
+  longitude: number
+  timezone: string
+  current: CurrentWeather
+  hourly: HourWeather[]
+  daily: DayWeather[]
+}
+
+const VIEWS: readonly WeatherView[] = ['forecast', 'current', 'hourly', 'daily']
+
+function count(raw: string | undefined, fallback: number, maximum: number): number | null {
+  if (raw === undefined || !raw.trim()) return fallback
+  const value = Number(raw.trim())
+  return Number.isInteger(value) && value >= 1 && value <= maximum ? value : null
+}
+function coordinate(raw: string, limit: number): number | null {
+  if (!/^-?\d+(\.\d+)?$/.test(raw)) return null
+  const value = Number(raw)
+  return Math.abs(value) <= limit ? value : null
+}
+
+/**
+ * ```weather``` fence: `location` (a place name) or `latitude` + `longitude`, else the
+ * Default location setting; `view` forecast (current plus days), current, hourly or daily;
+ * `days` 1–16 (default 7), `hours` 1–48 (default 24), `name` a title, `units` metric or imperial.
+ */
+export function parseWeatherFence(code: string): WeatherFence {
+  const params = parseFenceParams(code)
+  const value = (key: string) => (params.values[key] ?? '').trim()
+  const rawView = value('view').toLowerCase()
+  if (rawView && !VIEWS.includes(rawView as WeatherView)) return { kind: 'error', key: 'fence.badView', value: value('view') }
+  const view = (rawView || 'forecast') as WeatherView
+  const days = count(params.values.days, 7, MAX_DAYS)
+  if (days === null) return { kind: 'error', key: 'fence.badDays', value: value('days') }
+  const hours = count(params.values.hours, 24, MAX_HOURS)
+  if (hours === null) return { kind: 'error', key: 'fence.badHours', value: value('hours') }
+  const rawUnits = value('units').toLowerCase()
+  if (rawUnits && rawUnits !== 'metric' && rawUnits !== 'imperial') return { kind: 'error', key: 'fence.badUnits', value: value('units') }
+  const lat = value('latitude') || value('lat'), lon = value('longitude') || value('lon')
+  let target: WeatherTarget | null = null
+  if (lat || lon) {
+    const latitude = coordinate(lat, 90), longitude = coordinate(lon, 180)
+    if (latitude === null || longitude === null) return { kind: 'error', key: 'fence.badCoordinates', value: `${lat || '?'}, ${lon || '?'}` }
+    target = { kind: 'point', latitude, longitude }
+  } else {
+    const query = value('location') || value('city') || value('place')
+    if (query.length > 100) return { kind: 'error', key: 'fence.badLocation', value: `${query.slice(0, 40)}…` }
+    if (query) target = { kind: 'place', query }
+  }
+  return { kind: 'weather', target, name: value('name') || value('title'), view, days, hours, system: rawUnits ? rawUnits as 'metric' | 'imperial' : null }
+}
+
+export type Glyph = 'clear' | 'partly' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'freezing' | 'snow' | 'showers' | 'snowShowers' | 'thunder'
+
+/** WMO weather interpretation codes as Open-Meteo documents them. */
+export const WMO: Readonly<Record<number, { key: string; glyph: Glyph }>> = {
+  0: { key: 'wmo.0', glyph: 'clear' },
+  1: { key: 'wmo.1', glyph: 'partly' },
+  2: { key: 'wmo.2', glyph: 'partly' },
+  3: { key: 'wmo.3', glyph: 'cloudy' },
+  45: { key: 'wmo.45', glyph: 'fog' },
+  48: { key: 'wmo.48', glyph: 'fog' },
+  51: { key: 'wmo.51', glyph: 'drizzle' },
+  53: { key: 'wmo.53', glyph: 'drizzle' },
+  55: { key: 'wmo.55', glyph: 'drizzle' },
+  56: { key: 'wmo.56', glyph: 'freezing' },
+  57: { key: 'wmo.57', glyph: 'freezing' },
+  61: { key: 'wmo.61', glyph: 'rain' },
+  63: { key: 'wmo.63', glyph: 'rain' },
+  65: { key: 'wmo.65', glyph: 'rain' },
+  66: { key: 'wmo.66', glyph: 'freezing' },
+  67: { key: 'wmo.67', glyph: 'freezing' },
+  71: { key: 'wmo.71', glyph: 'snow' },
+  73: { key: 'wmo.73', glyph: 'snow' },
+  75: { key: 'wmo.75', glyph: 'snow' },
+  77: { key: 'wmo.77', glyph: 'snow' },
+  80: { key: 'wmo.80', glyph: 'showers' },
+  81: { key: 'wmo.81', glyph: 'showers' },
+  82: { key: 'wmo.82', glyph: 'showers' },
+  85: { key: 'wmo.85', glyph: 'snowShowers' },
+  86: { key: 'wmo.86', glyph: 'snowShowers' },
+  95: { key: 'wmo.95', glyph: 'thunder' },
+  96: { key: 'wmo.96', glyph: 'thunder' },
+  99: { key: 'wmo.99', glyph: 'thunder' }
+}
+export const weatherCode = (code: number) => WMO[code] ?? { key: 'wmo.unknown', glyph: 'cloudy' as Glyph }
+
+export interface UnitChoice { temperature: string; wind: string; precipitation: string; pressure: string }
+const METRIC: UnitChoice = { temperature: 'c', wind: 'kmh', precipitation: 'mm', pressure: 'hpa' }
+const IMPERIAL: UnitChoice = { temperature: 'f', wind: 'mph', precipitation: 'in', pressure: 'inhg' }
+
+/** The fence's `units`, else the app's Units preference, else metric. */
+export function unitChoice(system: 'metric' | 'imperial' | null, app: unknown): UnitChoice {
+  if (system) return system === 'imperial' ? IMPERIAL : METRIC
+  const units = app && typeof app === 'object' ? app as Record<string, unknown> : {}
+  const pick = (key: keyof UnitChoice) => typeof units[key] === 'string' ? units[key] as string : METRIC[key]
+  return { temperature: pick('temperature'), wind: pick('wind'), precipitation: pick('precipitation'), pressure: pick('pressure') }
+}
+
+const round = (value: number, digits = 0) => { const factor = 10 ** digits; const result = Math.round(value * factor) / factor; return Object.is(result, -0) ? 0 : result }
+
+export function temperature(celsius: number, unit: string): string {
+  if (unit === 'f') return `${round(celsius * 9 / 5 + 32)}°`
+  if (unit === 'k') return `${round(celsius + 273.15)} K`
+  return `${round(celsius)}°`
+}
+export const temperatureSymbol = (unit: string) => unit === 'f' ? '°F' : unit === 'k' ? 'K' : '°C'
+
+/** Beaufort number of a speed in km/h. */
+export function beaufort(kmh: number): number {
+  const limits = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]
+  const index = limits.findIndex(limit => kmh < limit)
+  return index === -1 ? 12 : index
+}
+export function wind(kmh: number, unit: string): string {
+  switch (unit) {
+    case 'ms': return `${round(kmh / 3.6, 1)} m/s`
+    case 'fts': return `${round(kmh / 1.09728)} ft/s`
+    case 'mph': return `${round(kmh / 1.609344)} mph`
+    case 'kn': return `${round(kmh / 1.852)} kn`
+    case 'bft': return `${beaufort(kmh)} Bft`
+    default: return `${round(kmh)} km/h`
+  }
+}
+export function precipitation(mm: number, unit: string): string {
+  return unit === 'in' ? `${round(mm / 25.4, 2)} in` : `${round(mm, 1)} mm`
+}
+export function pressure(hpa: number, unit: string): string {
+  switch (unit) {
+    case 'bar': return `${round(hpa / 1000, 3)} bar`
+    case 'inhg': return `${round(hpa / 33.8639, 2)} inHg`
+    case 'psi': return `${round(hpa / 68.9476, 1)} psi`
+    default: return `${round(hpa)} hPa`
+  }
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const
+/** The compass point a wind blows from, as a catalog key (`dir.N` …). */
+export const compass = (degrees: number) => `dir.${COMPASS[Math.round(((degrees % 360) + 360) % 360 / 45) % 8]}`
+
+/** `HH:MM` (or 12-hour) of an Open-Meteo local time such as `2026-11-25T07:40`. */
+export function clockTime(local: string, format: '24h' | '12h'): string {
+  const match = /T(\d{2}):(\d{2})/.exec(local)
+  if (!match) return ''
+  if (format === '24h') return `${match[1]}:${match[2]}`
+  const hour = Number(match[1])
+  return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? 'AM' : 'PM'}`
+}
+/** The hour alone, for the hourly strip. */
+export function hourLabel(local: string, format: '24h' | '12h'): string {
+  const match = /T(\d{2}):/.exec(local)
+  if (!match) return ''
+  const hour = Number(match[1])
+  return format === '24h' ? match[1] : `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
+}
+/** Short weekday of a `YYYY-MM-DD` date in the app language. */
+export function weekday(date: string, language: string): string {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)))
+}

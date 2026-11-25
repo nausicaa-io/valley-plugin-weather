@@ -1,0 +1,40 @@
+{
+  "weather": [
+    {
+      "id": "forecast",
+      "label": "Forecast",
+      "labelKey": "markdown.examples.forecast",
+      "code": "location: Zürich"
+    },
+    {
+      "id": "current",
+      "label": "Current weather",
+      "labelKey": "markdown.examples.current",
+      "code": "location: Cupertino\nview: current"
+    },
+    {
+      "id": "hourly",
+      "label": "Next hours",
+      "labelKey": "markdown.examples.hourly",
+      "code": "location: Tokyo\nview: hourly\nhours: 12"
+    },
+    {
+      "id": "daily",
+      "label": "Two weeks",
+      "labelKey": "markdown.examples.daily",
+      "code": "location: Reykjavík\nview: daily\ndays: 14"
+    },
+    {
+      "id": "coordinates",
+      "label": "Coordinates and title",
+      "labelKey": "markdown.examples.coordinates",
+      "code": "name: Matterhorn summit\nlatitude: 45.9763\nlongitude: 7.6586\nview: current"
+    },
+    {
+      "id": "imperial",
+      "label": "Imperial units",
+      "labelKey": "markdown.examples.imperial",
+      "code": "location: New York\nunits: imperial\ndays: 5"
+    }
+  ]
+}
