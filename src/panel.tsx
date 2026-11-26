@@ -51,6 +51,11 @@ export const PANEL_CSS = `
 .weather-panel-name span, .weather-panel-range { color: var(--text-secondary); font-size: var(--smaller-font-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weather-panel-temp { display: grid; gap: 1px; justify-items: end; font-variant-numeric: tabular-nums; }
 .weather-panel-temp b { font-size: 1.05rem; font-weight: 400; color: var(--title-color); }
+/* While a row loads it keeps its loaded shape: the same lines hold shimmering bars (the app's skeleton look), so the row never changes height. */
+.weather-skeleton { display: inline-block; height: 0.9em; vertical-align: middle; border-radius: 6px; background: linear-gradient(90deg, var(--hover-bg) 25%, var(--border-light) 50%, var(--hover-bg) 75%); background-size: 200% 100%; animation: weather-shimmer 1.2s ease-in-out infinite; }
+.weather-skeleton.glyph { width: 24px; height: 24px; }
+@keyframes weather-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .weather-skeleton { animation: none; } }
 `
 
 /** The place list shared by the left panel and the right sidebar (25 Nov): search field, saved places with their weather, drag to reorder. */
@@ -80,20 +85,24 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
     const units = unitChoice(null, preferences.appUnits)
     const forecast = state.data?.forecast
     const today = forecast?.daily[0]
-    const line = forecast ? t(weatherCode(forecast.current.code).key) : state.error ? state.error.replace('{value}', place.name) : t('fence.loading')
+    const loading = !forecast && !state.error
+    const bar = (width: string) => h('i', { className: 'weather-skeleton', style: { width }, 'aria-hidden': true })
+    const line = forecast ? t(weatherCode(forecast.current.code).key) : state.error ? state.error.replace('{value}', place.name) : bar('5.5em')
     return h('button', {
       ref, type: 'button', className: `weather-panel-row${active ? ' active' : ''}${dragged ? ' dragged' : ''}`, onPointerDown, 'aria-current': active ? 'page' : undefined, title: placeDetails(place) || undefined,
       onClick: (event: MouseEvent) => { if (suppress.current) return; onOpen(event) },
       onAuxClick: (event: MouseEvent) => { if (event.button === 1) { event.preventDefault(); openWeatherPage(api, place, true) } },
-      onContextMenu: (event: MouseEvent) => { event.preventDefault(); onMenu(event) }
+      onContextMenu: (event: MouseEvent) => { event.preventDefault(); onMenu(event) },
+      'aria-busy': loading || undefined
     },
-    forecast ? h(Glyph, { code: forecast.current.code, isDay: forecast.current.isDay, size: 24 }) : h('span', { style: { width: 24 } }),
+    forecast ? h(Glyph, { code: forecast.current.code, isDay: forecast.current.isDay, size: 24 }) : loading ? h('i', { className: 'weather-skeleton glyph', 'aria-hidden': true }) : h('span', { style: { width: 24 } }),
     h('span', { className: 'weather-panel-name' },
       h('b', null, place.name),
       h('span', null, line)),
-    forecast ? h('span', { className: 'weather-panel-temp' },
-      h('b', null, temperature(forecast.current.temperature, units.temperature)),
-      today ? h('span', { className: 'weather-panel-range' }, `${temperature(today.max, units.temperature)} / ${temperature(today.min, units.temperature)}`) : null) : null)
+    // The temperature column is always there (bars while loading, blank after an error), so every row has the same two-line height.
+    h('span', { className: 'weather-panel-temp' },
+      h('b', null, forecast ? temperature(forecast.current.temperature, units.temperature) : loading ? bar('1.6em') : '\u00a0'),
+      h('span', { className: 'weather-panel-range' }, forecast && today ? `${temperature(today.max, units.temperature)} / ${temperature(today.min, units.temperature)}` : loading ? bar('4.2em') : '\u00a0')))
   }
 
   /** The list itself; `active` is the place to mark, `onOpen` answers a click on a row. */

@@ -21,6 +21,26 @@ describe('weather sidebar panel', () => {
     expect(config.permissions.network.hosts).toEqual(['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'tile.openstreetmap.org'])
     expect(config.settingsSchema.fields.map(field => [field.key, field.settingsVisible])).toEqual([['home', false], ['places', false]])
   })
+  it('keeps every row in its loaded shape while it loads: skeleton bars on the same lines, then the weather', async () => {
+    let release: (value: unknown) => void = () => {}
+    const pending = new Promise(resolve => { release = resolve })
+    const { view } = mount({ home: zurich, places: [zurich, tokyo] }, () => pending)
+    const rows = () => [...view.container.querySelectorAll('.weather-panel-row')]
+    expect(rows()).toHaveLength(2)
+    for (const row of rows()) {
+      expect(row.getAttribute('aria-busy')).toBe('true')
+      expect(row.querySelector('.weather-skeleton.glyph')).not.toBeNull()
+      expect(row.querySelectorAll('.weather-panel-name .weather-skeleton')).toHaveLength(1)
+      expect(row.querySelectorAll('.weather-panel-temp b .weather-skeleton, .weather-panel-temp .weather-panel-range .weather-skeleton')).toHaveLength(2)
+    }
+    await act(async () => { release(forecast); await pending })
+    await waitFor(() => expect(view.container.querySelectorAll('.weather-skeleton')).toHaveLength(0))
+    for (const row of rows()) {
+      expect(row.getAttribute('aria-busy')).toBeNull()
+      expect(row.querySelector('.weather-panel-temp b')!.textContent).toMatch(/°/)
+    }
+    await settle()
+  })
   it('lists the places in their saved order with their current weather, and opens a page on a click', async () => {
     const { view, openMainTab } = mount({ home: tokyo, places: [zurich, tokyo] })
     await waitFor(() => expect(view.container.querySelectorAll('.weather-panel-row')).toHaveLength(2))
