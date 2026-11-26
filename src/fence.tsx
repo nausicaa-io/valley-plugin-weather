@@ -15,7 +15,7 @@
 import type { ValleyPluginApi } from '@valley/plugin-sdk'
 import codeBlockExamples from './codeBlockExamples.json'
 import { DROP, glyphShapes, SUNRISE, SUNSET, WIND_ARROW, type Shape } from './icons'
-import {
+import { lastSky, skyKey,
   clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
   type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence, type WeatherTarget
 } from './weather'
@@ -121,6 +121,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
           point = place
         } else if (target.kind === 'saved') { place = target.place; point = target.place } else point = target
         const forecast = await api.backend.call<Forecast>('forecast', { latitude: point.latitude, longitude: point.longitude, days: fence.days, hours: fence.hours })
+        lastSky.set(skyKey(point), { code: forecast.current.code, isDay: forecast.current.isDay })
         return { place, forecast }
       }
       const view = ref.current?.ownerDocument.defaultView ?? window

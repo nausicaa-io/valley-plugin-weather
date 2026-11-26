@@ -72,7 +72,7 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
     return active
   }
 
-  function Row({ place, home, active, dragged, onMenu, onOpen, onPointerDown, suppress }: { place: Place; home: boolean; active: boolean; dragged: boolean; onMenu: (event: MouseEvent) => void; onOpen: (event: MouseEvent) => void; onPointerDown: (event: PointerEvent) => void; suppress: { current: boolean } }): Node {
+  function Row({ place, active, dragged, onMenu, onOpen, onPointerDown, suppress }: { place: Place; active: boolean; dragged: boolean; onMenu: (event: MouseEvent) => void; onOpen: (event: MouseEvent) => void; onPointerDown: (event: PointerEvent) => void; suppress: { current: boolean } }): Node {
     const ref = React.useRef<HTMLButtonElement>(null)
     const preferences = usePreferences()
     const fence = React.useMemo(() => spec(place), [place.latitude, place.longitude, place.name])
@@ -89,7 +89,7 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
     },
     forecast ? h(Glyph, { code: forecast.current.code, isDay: forecast.current.isDay, size: 24 }) : h('span', { style: { width: 24 } }),
     h('span', { className: 'weather-panel-name' },
-      h('b', null, place.name, home ? h('span', { title: t('home'), 'aria-label': t('home') }, h(Icon, { shapes: HOME, size: 11 })) : null),
+      h('b', null, place.name),
       h('span', null, line)),
     forecast ? h('span', { className: 'weather-panel-temp' },
       h('b', null, temperature(forecast.current.temperature, units.temperature)),
@@ -252,7 +252,7 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
         onPointerCancel: (event: PointerEvent) => endDrag(event, false)
       },
         places.length ? places.map((place, index) => h(Row, {
-          key: key(place), place, home: Boolean(home && samePlace(home, place)), dragged: drag?.from === index, suppress,
+          key: key(place), place, dragged: drag?.from === index, suppress,
           active: Boolean(active && samePlace(active as Place, place)), onMenu: event => void menu(place, event), onOpen: event => onOpen(place, event),
           onPointerDown: (event: PointerEvent) => { if (event.button === 0 && places.length > 1) press.current = { pointer: event.pointerId, from: index, y: event.clientY, moving: false } }
         }))

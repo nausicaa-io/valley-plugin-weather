@@ -10,11 +10,11 @@
 import { PLUGIN_SURFACE_V1, type MainWorkspaceViewProps, type UiVisual, type ValleyPluginApi } from '@valley/plugin-sdk'
 import { createCharts } from './charts'
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
-import { glyphIconSrc, MINUS, PAUSE, PIN, PLAY, PLUS, SUNRISE, SUNSET, WIND_ARROW } from './icons'
+import { glyphIconSrc, MINUS, PAUSE, PIN, PLAY, PLUS, SUNRISE, SUNSET, TARGET, WIND_ARROW } from './icons'
 import { createWeatherMap, MAP_LAYERS, type MapLayer } from './map'
 import { publishPageDetails } from './details'
 import { allPlaces, readHome } from './places'
-import { clockTime, compass, placeDetails, precipitation, pressure, samePlace, temperature, unitChoice, weatherCode, wind, type Place } from './weather'
+import { clockTime, compass, placeDetails, precipitation, pressure, samePlace, temperature, unitChoice, weatherCode, wind, lastSky, skyKey, type Forecast, type Place } from './weather'
 
 export const PAGE_CSS = `
 .weather-page { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--background-color, transparent); }
@@ -99,18 +99,31 @@ export function instancePoint(instanceId: string | undefined): { latitude: numbe
 
 /** Opens the Weather page on a place (home when null); ⌘-click opens a new tab. */
 export function openWeatherPage(api: ValleyPluginApi, place: Place | null, newTab: boolean): void {
-  api.workspace.openMainTab({ ...(place ? { instanceId: placeInstance(place) } : {}), newTab })
+  if (place) {
+    const sky = lastSky.get(skyKey(place))
+    setTab(placeInstance(place), { title: place.name, ...(sky ? { visual: skyIcon(sky) } : tabs.get(placeInstance(place))?.visual ? { visual: tabs.get(placeInstance(place))!.visual } : {}) })
+  }
+  api.workspace.openMainTab({ ...(place ? { instanceId: placeInstance(place), title: place.name } : {}), newTab })
 }
 
-/** What each open page shows, so its tab can carry the place's name and the current sky as its icon. */
+/**
+ * What each page tab shows: the place's name and the current sky as its icon. An entry outlives its view,
+ * because the host unmounts hidden tabs and their icon must stay the sky (26 Nov); a tab that was never
+ * shown (restored at start) gets its sky from a forecast asked in the background, renewed after `TAB_SKY_MS`.
+ */
 const tabs = new Map<string, { title: string; visual?: UiVisual }>()
+const tabTimes = new Map<string, number>()
 const tabListeners = new Set<() => void>()
-function setTab(instanceId: string | undefined, value: { title: string; visual?: UiVisual } | null): void {
+const TAB_SKY_MS = 30 * 60_000
+function setTab(instanceId: string | undefined, value: { title: string; visual?: UiVisual }): void {
   const id = instanceId ?? '', old = tabs.get(id)
-  if (value ? old?.title === value.title && JSON.stringify(old.visual) === JSON.stringify(value.visual) : !old) return
-  if (value) tabs.set(id, value); else tabs.delete(id)
+  if (value.visual) tabTimes.set(id, Date.now())
+  if (old?.title === value.title && JSON.stringify(old.visual) === JSON.stringify(value.visual)) return
+  tabs.set(id, value)
   for (const listener of [...tabListeners]) listener()
 }
+const skyIcon = (sky: { code: number; isDay: boolean }): UiVisual => ({ kind: 'icon', src: glyphIconSrc(weatherCode(sky.code).glyph, sky.isDay) }) as UiVisual
+const skyVisual = (forecast: Forecast): UiVisual => skyIcon(forecast.current)
 
 export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceContext): () => void {
   const React = api.React
@@ -119,7 +132,7 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
   const { t } = context
   const { Days, Glyph, Hours, Icon, usePreferences, useWeather } = createWeatherViews(api, context)
   const { HourChart, DayChart } = createCharts(api, t)
-  const { WeatherMap } = createWeatherMap(api, { plus: h(Icon, { shapes: PLUS, size: 14 }), minus: h(Icon, { shapes: MINUS, size: 14 }), play: h(Icon, { shapes: PLAY, size: 16 }), pause: h(Icon, { shapes: PAUSE, size: 16 }), pin: h(Icon, { shapes: PIN, size: 16 }) }, t)
+  const { WeatherMap } = createWeatherMap(api, { plus: h(Icon, { shapes: PLUS, size: 14 }), minus: h(Icon, { shapes: MINUS, size: 14 }), play: h(Icon, { shapes: PLAY, size: 16 }), pause: h(Icon, { shapes: PAUSE, size: 16 }), pin: h(Icon, { shapes: PIN, size: 16 }), target: h(Icon, { shapes: TARGET, size: 16 }) }, t)
   const NO_PLACE: WeatherSpec = { kind: 'weather', target: null, name: '', view: 'forecast', days: 7, hours: 24, system: null }
   const spec = (place: Place, days = 7, hours = 24): WeatherSpec => ({ kind: 'weather', target: { kind: 'saved', place }, name: '', view: 'forecast', days, hours, system: null })
   // The map layer chosen last, kept while the app runs.
@@ -156,9 +169,9 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
     const glyph = sky ? weatherCode(sky.code).glyph : null
     React.useEffect(() => { api.workspace.setMainTabTitle(selected ? selected.name : t('manifest.name'), instanceId) }, [selected?.name, instanceId])
     React.useEffect(() => {
-      setTab(instanceId, { title: selected ? selected.name : t('manifest.name'), ...(sky && glyph ? { visual: { kind: 'icon', src: glyphIconSrc(glyph, sky.isDay) } as UiVisual } : {}) })
+      const title = selected ? selected.name : t('manifest.name')
+      setTab(instanceId, { title, ...(state.data ? { visual: skyVisual(state.data.forecast) } : tabs.get(instanceId ?? '')?.title === title ? { visual: tabs.get(instanceId ?? '')!.visual } : {}) })
     }, [selected?.name, instanceId, glyph, sky?.isDay])
-    React.useEffect(() => () => setTab(instanceId, null), [instanceId])
     // The footer details and Properties Info read this page's place, forecast and map layer.
     const loaded = state.data?.forecast ?? null
     React.useEffect(() => { publishPageDetails(instanceId, selected ? { place: selected, forecast: loaded, layer } : null) }, [instanceId, selected?.latitude, selected?.longitude, selected?.name, loaded, layer])
@@ -222,12 +235,29 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
   }
 
   api.registerView('weather.page', Page)
+  // The sky of a tab without a fresh one, asked once at a time per tab; the page shares the same cached answer.
+  const asking = new Set<string>()
+  const askSky = (instanceId: string | undefined) => {
+    const id = instanceId ?? '', point = instancePoint(instanceId)
+    if (!point || asking.has(id) || Date.now() - (tabTimes.get(id) ?? 0) < TAB_SKY_MS) return
+    asking.add(id)
+    const place = allPlaces(api).find(other => samePlace(other, { name: '', region: '', country: '', ...point }))
+    api.backend.call<Forecast>('forecast', { latitude: point.latitude, longitude: point.longitude, days: 16, hours: 48 })
+      .then(forecast => setTab(instanceId, { title: tabs.get(id)?.title ?? place?.name ?? t('manifest.name'), visual: skyVisual(forecast) }), () => {})
+      .finally(() => asking.delete(id))
+  }
   return api.interop.extensions.provide(PLUGIN_SURFACE_V1, {
     id: 'weather.main_workspace',
     surface: 'main_workspace',
     getSnapshot: (instanceId?: string) => {
       const tab = tabs.get(instanceId ?? '')
-      return { title: tab?.title ?? t('manifest.name'), ...(tab?.visual ? { visual: tab.visual } : {}), view: {} }
+      askSky(instanceId)
+      // Before its page has loaded, a tab already carries its place's name and the last sky seen there.
+      const point = instancePoint(instanceId) ?? readHome(api)
+      const place = point ? allPlaces(api).find(other => samePlace(other, { name: '', region: '', country: '', ...point })) : null
+      const sky = point ? lastSky.get(skyKey(point)) : undefined
+      const visual = tab?.visual ?? (sky ? skyIcon(sky) : undefined)
+      return { title: tab?.title ?? place?.name ?? t('manifest.name'), ...(visual ? { visual } : {}), view: {} }
     },
     subscribe: (listener: () => void) => { tabListeners.add(listener); return () => { tabListeners.delete(listener) } },
     restore: () => {}

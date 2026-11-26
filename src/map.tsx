@@ -26,10 +26,12 @@ export const MAP_CSS = `
 .weather-map-pin b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--title-color); }
 .weather-map-pin.selected { border-color: var(--accent-color); z-index: 2; }
 .weather-map-pin.selected::after { background: var(--accent-color); }
-.weather-map-pins { position: absolute; top: 72px; right: 8px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border-light); border-radius: 6px; background: var(--container-color); color: var(--text-secondary); cursor: pointer; }
-.weather-map-pins:hover { background: var(--hover-bg); color: var(--text-color); }
+.weather-map-pins, .weather-map-center { position: absolute; top: 108px; right: 8px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border-light); border-radius: 6px; background: var(--container-color); color: var(--text-secondary); cursor: pointer; }
+.weather-map-center { top: 72px; }
+.weather-map-pins:hover, .weather-map-center:hover:not(:disabled) { background: var(--hover-bg); color: var(--text-color); }
 .weather-map-pins.on { color: var(--accent-color); }
-.weather-map-pins:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+.weather-map-center:disabled { opacity: 0.4; cursor: default; }
+.weather-map-pins:focus-visible, .weather-map-center:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
 .weather-map-zoom { position: absolute; top: 8px; right: 8px; display: grid; border: 1px solid var(--border-light); border-radius: 6px; overflow: hidden; background: var(--container-color); z-index: 3; }
 .weather-map-zoom button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; background: transparent; color: var(--text-color); cursor: pointer; }
 .weather-map-zoom button + button { border-top: 1px solid var(--border-light); }
@@ -109,6 +111,12 @@ export function fitView(places: { latitude: number; longitude: number }[], width
   return { zoom: MIN_ZOOM, ...project(30, 0, MIN_ZOOM) }
 }
 
+/** The view the map opens on: the place in the middle at a regional zoom (`CENTER_ZOOM`). */
+export const CENTER_ZOOM = 8
+export function centerView(place: { latitude: number; longitude: number }): { zoom: number; x: number; y: number } {
+  return { zoom: CENTER_ZOOM, ...project(place.latitude, place.longitude, CENTER_ZOOM) }
+}
+
 /** Web Mercator back: world pixels at one zoom as a position. */
 export function unproject(x: number, y: number, zoom: number): { latitude: number; longitude: number } {
   const size = TILE * 2 ** zoom
@@ -136,7 +144,7 @@ function isDark(doc: Document): boolean {
   return doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches === true
 }
 
-export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; minus: unknown; play: unknown; pause: unknown; pin: unknown }, t: (key: string) => string) {
+export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; minus: unknown; play: unknown; pause: unknown; pin: unknown; target: unknown }, t: (key: string) => string) {
   // Whether the saved places are drawn on the map, kept while the app runs.
   const pinChoice = api.runtime.getOrCreate('weather.pins', () => ({ shown: true }))
   const grids = api.runtime.getOrCreate('weather.grids2', () => new Map<string, Promise<GridData>>())
@@ -199,13 +207,15 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
       h('span', null, h('span', null, label(first)), h('span', null, label(last))))
   }
 
-  /** The map with one pin per place; `renderPin` draws each pin's content, `onSelect` answers a click on it. `layer` adds the Open-Meteo weather layer. */
+  /** The map with one pin per place, opened on `selected` (or on every place when none is); `renderPin` draws each pin's content, `onSelect` answers a click on it. `layer` adds the Open-Meteo weather layer. */
   function WeatherMap({ places, selected, onSelect, renderPin, layer = null, units, language = 'en', format = '24h' }: { places: Place[]; selected: Place | null; onSelect: (place: Place) => void; renderPin: (place: Place) => Node; layer?: MapLayer | null; units?: UnitChoice; language?: string; format?: '24h' | '12h' }): Node {
     const ref = React.useRef<HTMLDivElement>(null)
     const [size, setSize] = React.useState({ width: 800, height: 340 })
     const [dark, setDark] = React.useState(false)
     const fitKey = places.map(place => `${place.latitude},${place.longitude}`).join('|')
-    const [view, setView] = React.useState(() => fitView(places, size.width, size.height))
+    const centerKey = selected ? `${selected.latitude},${selected.longitude}` : ''
+    const home = () => selected ? centerView(selected) : fitView(places, size.width, size.height)
+    const [view, setView] = React.useState(home)
     React.useLayoutEffect(() => {
       const element = ref.current
       if (!element) return
@@ -233,7 +243,9 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
       element.addEventListener('wheel', onWheel, { passive: false })
       return () => { resize?.disconnect(); observer.disconnect(); element.removeEventListener('wheel', onWheel) }
     }, [])
-    React.useEffect(() => { setView(fitView(places, size.width, size.height)) }, [fitKey, size.width > 0 && size.height > 0 ? `${Math.round(size.width / 50)}:${Math.round(size.height / 50)}` : ''])
+    // A new place (another tab, a pin click) opens the map on it; without one the view fits every place to the measured size.
+    React.useEffect(() => { setView(home()) }, [centerKey, centerKey ? '' : fitKey, centerKey ? '' : `${Math.round(size.width / 50)}:${Math.round(size.height / 50)}`])
+    const centered = selected ? (() => { const at = centerView(selected), scale = 2 ** (view.zoom - at.zoom); return view.zoom === at.zoom && Math.abs(view.x - at.x * scale) < 1 && Math.abs(view.y - at.y * scale) < 1 })() : true
     const drag = React.useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
     const [dragging, setDragging] = React.useState(false)
     const [pinsShown, setPinsShown] = React.useState(pinChoice.shown)
@@ -277,31 +289,43 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
       if (!layer || !grid) return
       const shown = Math.min(frame, grid.data.times.length - 1)
       const left0 = view.x - size.width / 2, top0 = view.y - size.height / 2
+      const { north, south, west, east } = grid.bounds
+      const rowLatitude = (row: number) => north - (row + 0.5) * (north - south) / GRID_ROWS
       const positions = grid.data.points.map((_, index) => {
         const row = Math.floor(index / GRID_COLUMNS), column = index % GRID_COLUMNS
-        const latitude = grid.bounds.north - (row + 0.5) * (grid.bounds.north - grid.bounds.south) / GRID_ROWS
-        const longitude = grid.bounds.west + (column + 0.5) * (grid.bounds.east - grid.bounds.west) / GRID_COLUMNS
-        const point = project(latitude, longitude, view.zoom)
+        const point = project(rowLatitude(row), west + (column + 0.5) * (east - west) / GRID_COLUMNS, view.zoom)
         return { x: point.x - left0, y: point.y - top0 }
       })
-      // The colours: one pixel per grid point, stretched with smoothing so neighbouring values blend.
+      // The colours: the grid rows are even in latitude but the map is Mercator, so the shade is resampled into rows even on screen
+      // (each blending the two grid rows around its latitude) and then stretched with smoothing over the grid's whole area.
+      const topLeft = project(north, west, view.zoom), bottomRight = project(south, east, view.zoom)
+      const shadeRows = 96
       const shade = element.ownerDocument.createElement('canvas')
       shade.width = GRID_COLUMNS
-      shade.height = GRID_ROWS
+      shade.height = shadeRows
       const small = shade.getContext('2d')
       if (!small) return
-      const image = small.createImageData(GRID_COLUMNS, GRID_ROWS)
-      grid.data.points.forEach((point, index) => {
-        const value = layerValue(layer, point, shown)
-        const [r, g, b, a] = value === null ? [0, 0, 0, 0] : layerColor(layer, value)
-        image.data.set([r, g, b, Math.round(a * 255)], index * 4)
-      })
+      const image = small.createImageData(GRID_COLUMNS, shadeRows)
+      const colour = (row: number, column: number) => {
+        const value = layerValue(layer, grid.data.points[row * GRID_COLUMNS + column], shown)
+        return value === null ? [0, 0, 0, 0] : layerColor(layer, value)
+      }
+      for (let line = 0; line < shadeRows; line++) {
+        const latitude = unproject(topLeft.x, topLeft.y + (line + 0.5) / shadeRows * (bottomRight.y - topLeft.y), view.zoom).latitude
+        const exact = Math.max(0, Math.min(GRID_ROWS - 1, (north - latitude) / (north - south) * GRID_ROWS - 0.5))
+        const upper = Math.floor(exact), lower = Math.min(GRID_ROWS - 1, upper + 1), share = exact - upper
+        for (let column = 0; column < GRID_COLUMNS; column++) {
+          const a = colour(upper, column), b = colour(lower, column)
+          const mixed = a.map((part, channel) => part + (b[channel] - part) * share)
+          image.data.set([mixed[0], mixed[1], mixed[2], Math.round(mixed[3] * 255)], (line * GRID_COLUMNS + column) * 4)
+        }
+      }
       small.putImageData(image, 0, 0)
       const cellWidth = (positions[GRID_COLUMNS - 1].x - positions[0].x) / (GRID_COLUMNS - 1)
       const cellHeight = (positions[positions.length - 1].y - positions[0].y) / (GRID_ROWS - 1)
       context.imageSmoothingEnabled = true
       context.imageSmoothingQuality = 'high'
-      context.drawImage(shade, positions[0].x - cellWidth / 2, positions[0].y - cellHeight / 2, cellWidth * GRID_COLUMNS, cellHeight * GRID_ROWS)
+      context.drawImage(shade, topLeft.x - left0, topLeft.y - top0, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y)
       if (!units) return
       // The values: only where a whole label fits, clear of the edges, the zoom buttons and the legend; thinned out when cells are small.
       const step = cellWidth >= 44 && cellHeight >= 30 ? 1 : 2
@@ -315,7 +339,7 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
         if (row % step || column % step) return
         const value = layerValue(layer, point, shown), at = positions[index]
         if (value === null || at.x < 22 || at.x > size.width - 22 || at.y < 14 || at.y > size.height - 14) return
-        if (at.x > size.width - 52 && at.y < 116) return
+        if (at.x > size.width - 52 && at.y < 152) return
         if (at.x < 190 && at.y > size.height - 64) return
         if (layer === 'precipitation' && value < 0.1) return
         if (layer === 'cloud' && value < 5) return
@@ -410,6 +434,11 @@ export function createWeatherMap(api: ValleyPluginApi, icons: { plus: unknown; m
     ...tileNodes,
     layer ? h('canvas', { ref: canvas, className: 'weather-map-layer', 'aria-hidden': true }) : null,
     ...(pinsShown ? pins : []),
+    h('button', {
+      type: 'button', className: 'weather-map-center', disabled: !selected || centered,
+      title: t('page.recenter'), 'aria-label': t('page.recenter'),
+      onClick: () => setView(home())
+    }, icons.target as Node),
     places.length ? h('button', {
       type: 'button', className: `weather-map-pins${pinsShown ? ' on' : ''}`, 'aria-pressed': pinsShown,
       title: pinsShown ? t('page.hidePlaces') : t('page.showPlaces'), 'aria-label': pinsShown ? t('page.hidePlaces') : t('page.showPlaces'),

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { registerWeatherSidebar } from '../src/sidebar'
-import { instancePoint, placeInstance, registerWeatherPage } from '../src/page'
+import { instancePoint, openWeatherPage, placeInstance, registerWeatherPage } from '../src/page'
 import { registerWeatherSettings } from '../src/settings'
-import { fitView, project, zoomed } from '../src/map'
+import { CENTER_ZOOM, centerView, fitView, project, zoomed } from '../src/map'
 import { niceStep } from '../src/charts'
 import { daylight, publishPageDetails, registerWeatherDetails } from '../src/details'
-import { placeFromAddress, savedPlaces } from '../src/weather'
+import { lastSky, placeFromAddress, savedPlaces, skyKey } from '../src/weather'
 import { forecast, harness, place, settle, t } from './harness'
 
 const zurich = place('Zürich'), tokyo = place('Tokyo', 35.69, 139.69)
@@ -39,7 +39,7 @@ describe('right sidebar', () => {
     expect(view.container.querySelector('.weather-places')).toBeNull()
     await settle()
     fireEvent.click(view.container.querySelector('.plugin-open-page')!)
-    expect(h.openMainTab).toHaveBeenCalledWith({ instanceId: 'place:35.6900,139.6900', newTab: false })
+    expect(h.openMainTab).toHaveBeenCalledWith({ instanceId: 'place:35.6900,139.6900', title: 'Tokyo', newTab: false })
   })
   it('asks for a home place with the address field while there is none', () => {
     const h = harness({})
@@ -91,6 +91,13 @@ describe('weather page', () => {
     expect(view.container.querySelector('.weather-map-legend')).not.toBeNull()
     fireEvent.click([...view.container.querySelectorAll('.weather-seg button')].find(button => button.textContent === 'Wind')!)
     expect(view.container.querySelector('.weather-seg button.active')!.textContent).toBe('Wind')
+    const center = () => view.container.querySelector('.weather-map-center') as HTMLButtonElement
+    expect(center().getAttribute('aria-label')).toBe('Back to this place')
+    expect(center().disabled).toBe(true)
+    fireEvent.click(view.container.querySelector('.weather-map-zoom button[aria-label="Zoom out"]')!)
+    expect(center().disabled).toBe(false)
+    fireEvent.click(center())
+    expect(center().disabled).toBe(true)
     const pinsButton = () => view.container.querySelector('.weather-map-pins') as HTMLButtonElement
     expect(pinsButton().getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(pinsButton())
@@ -104,6 +111,28 @@ describe('weather page', () => {
     expect(view.container.querySelector('.weather-page-bar button')).toBeNull()
     expect(view.container.querySelector('.weather-hero-where')).toBeNull()
     expect(view.container.textContent).toContain('© OpenStreetMap contributors')
+    await settle()
+  })
+  it('keeps the sky icon of a hidden tab, and asks it for a tab that was never shown', async () => {
+    const h = harness({ home: zurich, places: [zurich, tokyo] })
+    const provided: { getSnapshot(instanceId?: string): { title: string; visual?: { kind: string; src?: string } } }[] = []
+    h.api.interop.extensions.provide = ((_contract: unknown, provider: never) => { provided.push(provider); return () => {} }) as typeof h.api.interop.extensions.provide
+    registerWeatherPage(h.api, { t })
+    const id = placeInstance(zurich)
+    lastSky.clear()
+    expect(provided[0].getSnapshot(id)).toMatchObject({ title: 'Zürich' })
+    expect(provided[0].getSnapshot(id).visual).toBeUndefined()
+    await waitFor(() => expect(provided[0].getSnapshot(id).visual?.kind).toBe('icon'))
+    expect(provided[0].getSnapshot(id).title).toBe('Zürich')
+    // A place whose sky is known (a sidebar row loaded it) opens its tab with that sky and name at once.
+    lastSky.set(skyKey(tokyo), { code: 0, isDay: false })
+    expect(provided[0].getSnapshot(placeInstance(tokyo)).visual?.kind).toBe('icon')
+    openWeatherPage(h.api, tokyo, true)
+    expect(provided[0].getSnapshot(placeInstance(tokyo)).title).toBe('Tokyo')
+    const view = h.show('weather.page', { instanceId: id, navigation: {} })
+    await waitFor(() => expect(view.container.querySelectorAll('.weather-chart')).toHaveLength(2))
+    view.unmount()
+    expect(provided[0].getSnapshot(id).visual?.kind).toBe('icon')
     await settle()
   })
   it('steps the weather layer through the coming hours with the slider and Play', async () => {
@@ -169,24 +198,32 @@ describe('details and metadata', () => {
 })
 
 describe('settings page', () => {
-  it('sets the home place from a picked suggestion and adds places', async () => {
+  it('chooses the units like Map: metric or imperial at once, then each weather value', async () => {
     const h = harness({})
-    const fields: { ariaLabel: string; onChange: (value: unknown) => void }[] = []
+    const selects: { ariaLabel: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }[] = []
     const settingsKit = h.api.ui.settings as unknown as Record<string, unknown>
-    settingsKit.AddressField = (props: { ariaLabel: string; onChange: (value: unknown) => void }) => { fields.push(props); return null }
+    settingsKit.SelectField = (props: (typeof selects)[number]) => { selects.push(props); return null }
     settingsKit.Section = ({ children }: { children: unknown }) => h.api.React.createElement('section', null, children as never)
     settingsKit.Row = ({ title, children }: { title: string; children?: unknown }) => h.api.React.createElement('div', null, title, children as never)
+    let shared: Record<string, string> = {}
+    const patches: Record<string, string>[] = []
+    ;(h.api as unknown as { sharedState: { patchUnits: (patch: Record<string, string>) => Promise<boolean> } }).sharedState = { patchUnits: async patch => { patches.push(patch); shared = { ...shared, ...patch }; return true } }
+    h.api.settings.core.get = ((key: string) => key === 'units' ? shared : undefined) as never
     registerWeatherSettings(h.api, { t })
     const view = h.show('weather.settings')
-    const field = (label: string) => fields.filter(props => props.ariaLabel === label).at(-1)!
-    await act(async () => field('Home place').onChange({ text: 'Tokyo, Japan', place: { city: 'Tokyo', country: 'Japan', latitude: 35.69, longitude: 139.69 } }))
-    await waitFor(() => expect(h.settings.home).toEqual({ name: 'Tokyo', region: '', country: 'Japan', latitude: 35.69, longitude: 139.69 }))
-    await act(async () => field('Add a place').onChange({ text: 'Zürich', place: { city: 'Zürich', region: 'Zurich', country: 'Switzerland', latitude: 47.37, longitude: 8.55 } }))
-    await waitFor(() => expect((h.settings.places as unknown[]).length).toBe(2))
-    await waitFor(() => expect(view.container.querySelectorAll('.weather-settings-place')).toHaveLength(2))
-    fireEvent.click(view.container.querySelector('[aria-label="Remove Tokyo"]')!)
-    await waitFor(() => expect(h.settings.home).toBeNull())
-    expect(h.settings.places).toEqual([{ name: 'Zürich', region: 'Zurich', country: 'Switzerland', latitude: 47.37, longitude: 8.55 }])
+    const select = (label: string) => selects.filter(props => props.ariaLabel === label).at(-1)!
+    expect(view.container.textContent).not.toContain('Home place')
+    expect(view.container.textContent).not.toContain('Places')
+    expect(select('Unit system').value).toBe('metric')
+    expect(select('Temperature').options.map(option => option.label)).toEqual(['°C', '°F', 'K'])
+    expect(select('Wind').options.map(option => option.label)).toContain('km/h')
+    await act(async () => select('Unit system').onChange('imperial'))
+    expect(patches.at(-1)).toEqual({ temperature: 'f', wind: 'mph', precipitation: 'in', pressure: 'inhg' })
+    expect(select('Unit system').value).toBe('imperial')
+    await act(async () => select('Temperature').onChange('c'))
+    expect(patches.at(-1)).toEqual({ temperature: 'c' })
+    expect(select('Unit system').value).toBe('custom')
+    expect(select('Unit system').options.map(option => option.value)).toEqual(['metric', 'imperial', 'custom'])
     await settle()
     void forecast
   })
@@ -205,6 +242,7 @@ describe('places, map and chart helpers', () => {
     expect(one.zoom).toBe(9)
     const both = fitView([zurich, tokyo], 800, 340)
     expect(both.zoom).toBeLessThan(5)
+    expect(centerView(zurich)).toEqual({ zoom: CENTER_ZOOM, ...project(zurich.latitude, zurich.longitude, CENTER_ZOOM) })
     expect(zoomed({ zoom: 3, x: 100, y: 50 }, 1)).toEqual({ zoom: 4, x: 200, y: 100 })
     expect(zoomed({ zoom: 18, x: 1, y: 1 }, 1).zoom).toBe(18)
   })

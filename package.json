@@ -1,6 +1,6 @@
 {
   "name": "@valley/plugin-weather",
-  "version": "1.10.1",
+  "version": "1.12.2",
   "license": "MIT",
   "private": true,
   "type": "module",

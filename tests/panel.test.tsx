@@ -29,9 +29,9 @@ describe('weather sidebar panel', () => {
     expect(rows[0].textContent).toContain('Zürich')
     expect(rows[0].textContent).toContain('4° / 0°')
     expect(rows[1].textContent).toContain('Tokyo')
-    expect(rows[1].querySelector('[aria-label="Home"]')).not.toBeNull()
+    expect(rows[1].querySelector('[aria-label="Home"]')).toBeNull()
     fireEvent.click(rows[0])
-    expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:47.3700,8.5500', newTab: false })
+    expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:47.3700,8.5500', title: 'Zürich', newTab: false })
     expect(view.container.querySelector('.weather-fence')).toBeNull()
   })
   it('selects the row of the place whose page is the focused tab', async () => {
@@ -112,7 +112,7 @@ describe('weather sidebar panel', () => {
     const rows = () => [...view.container.querySelectorAll('.weather-panel-row')]
     menu.mockResolvedValueOnce('page')
     fireEvent.contextMenu(rows()[1])
-    await waitFor(() => expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:46.9500,7.4500', newTab: false }))
+    await waitFor(() => expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:46.9500,7.4500', title: 'Bern', newTab: false }))
     menu.mockResolvedValueOnce('up')
     fireEvent.contextMenu(rows()[2])
     await waitFor(() => expect(settings.places).toEqual([zurich, tokyo, bern]))
@@ -144,6 +144,6 @@ describe('weather sidebar panel', () => {
     const { view, openMainTab } = mount({ home: tokyo, places: [tokyo] })
     await settle()
     fireEvent.click(view.container.querySelector('.plugin-open-page')!)
-    expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:35.6900,139.6900', newTab: false })
+    expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:35.6900,139.6900', title: 'Tokyo', newTab: false })
   })
 })

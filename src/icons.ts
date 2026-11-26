@@ -50,6 +50,7 @@ export const HOME: Shape[] = [{ tag: 'path', d: 'M4 11l8-7 8 7M6 9.5V20h4.5v-5.5
 export const OPEN: Shape[] = [{ tag: 'path', d: 'M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5' }]
 export const PLUS: Shape[] = [{ tag: 'path', d: 'M12 5v14M5 12h14' }]
 export const MINUS: Shape[] = [{ tag: 'path', d: 'M5 12h14' }]
+export const TARGET: Shape[] = [{ tag: 'circle', cx: 12, cy: 12, r: 7 }, { tag: 'circle', cx: 12, cy: 12, r: 2.5 }, { tag: 'path', d: 'M12 2v3M12 19v3M2 12h3M19 12h3' }]
 export const PIN: Shape[] = [{ tag: 'path', d: 'M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z' }, { tag: 'circle', cx: 12, cy: 10, r: 2.3 }]
 export const SEARCH: Shape[] = [{ tag: 'circle', cx: 11, cy: 11, r: 6.5 }, { tag: 'path', d: 'M16 16l4.5 4.5' }]
 export const CLOSE: Shape[] = [{ tag: 'path', d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' }]

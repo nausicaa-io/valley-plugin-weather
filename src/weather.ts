@@ -156,6 +156,10 @@ export const WMO: Readonly<Record<number, { key: string; glyph: Glyph }>> = {
 }
 export const weatherCode = (code: number) => WMO[code] ?? { key: 'wmo.unknown', glyph: 'cloudy' as Glyph }
 
+/** The last sky seen for each place (any loaded forecast: sidebar rows, pins, pages), so a Weather tab shows it the moment it opens. */
+export const lastSky = new Map<string, { code: number; isDay: boolean }>()
+export const skyKey = (point: { latitude: number; longitude: number }) => `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)}`
+
 export interface UnitChoice { temperature: string; wind: string; precipitation: string; pressure: string }
 const METRIC: UnitChoice = { temperature: 'c', wind: 'kmh', precipitation: 'mm', pressure: 'hpa' }
 const IMPERIAL: UnitChoice = { temperature: 'f', wind: 'mph', precipitation: 'in', pressure: 'inhg' }
