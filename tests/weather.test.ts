@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PluginBackendApi } from '@valley/plugin-sdk'
 import { json, parseForecast, parseGrid, parsePlace, register } from '../src/backend/index'
-import { gridBounds, gridStep, layerColor, unproject, project } from '../src/map'
-import { GRID_COLUMNS, GRID_HOURS, GRID_ROWS, gridPositions, beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, weatherCode, wind, WMO } from '../src/weather'
+import { gridBounds, gridStep, layerColor, unproject, project } from '../src/layer'
+import { GRID_COLUMNS, GRID_HOURS, GRID_POINTS, GRID_ROWS, gridPositions, gridValue, reviveForecast, sliceForecast, unpackGrid, type Forecast, type GridData, beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, weatherCode, wind, WMO } from '../src/weather'
 import examples from '../src/codeBlockExamples.json'
 import en from '../locales/en.json'
 import de from '../locales/de.json'
@@ -126,15 +126,55 @@ describe('weather map layer', () => {
     expect(layerColor('wind', 5)[3]).toBeLessThan(0.1)
     expect(layerColor('precipitation', 0.05)[3]).toBe(0)
   })
-  it('reads Open-Meteo answers for several positions as frames: now, then the coming hours', () => {
-    const positions = [{ latitude: 1, longitude: 2 }, { latitude: 3, longitude: 4 }]
-    const hourly = { time: [3600, 7200, 10800], temperature_2m: [4, 6, 7], precipitation: [0, 0.4, 1], wind_speed_10m: [10, 11, 12], wind_direction_10m: [200, 210, 220], cloud_cover: [70, 90, 100] }
-    const data = parseGrid([{ current: { time: 5400, temperature_2m: 5, precipitation: 0.2, wind_speed_10m: 12, wind_direction_10m: 270, cloud_cover: 80 }, hourly }, { current: { time: 5400 } }], positions)
+  it('reads Open-Meteo answers for every position as packed frames: now, then the coming hours', () => {
+    const hourly = { time: [3600, 7200, 10800], temperature_2m: [4, 6, 7], precipitation: [0, 0.4, 1], wind_speed_10m: [10, 11, 12], wind_direction_10m: [200, 210, 220], cloud_cover: [70, 90, null] }
+    const data = parseGrid([{ current: { time: 5400, temperature_2m: 5, precipitation: 0.2, wind_speed_10m: 12, wind_direction_10m: 270, cloud_cover: 80 }, hourly }, { current: { time: 5400 } }])
     expect(data.times).toEqual([5400_000, 7200_000, 10800_000])
-    expect(data.points[0]).toEqual({ latitude: 1, longitude: 2, temperature: [5, 6, 7], precipitation: [0.2, 0.4, 1], wind: [12, 11, 12], windDirection: [270, 210, 220], cloud: [80, 90, 100] })
-    expect(data.points[1]).toMatchObject({ latitude: 3, temperature: [null, null, null] })
-    expect(parseGrid({ current: { time: 0, temperature_2m: 1 } }, [positions[0]]).points[0].temperature).toEqual([1])
-    expect(() => parseGrid({}, positions)).toThrow('invalidResponse')
+    expect(data.values).toBeInstanceOf(Uint8Array)
+    expect(data.values.byteLength).toBe(5 * 3 * GRID_POINTS * 8)
+    const grid = unpackGrid(data)
+    const series = (key: 'temperature' | 'precipitation' | 'wind' | 'windDirection' | 'cloud', point: number) => [0, 1, 2].map(frame => gridValue(grid, key, frame, point))
+    expect(series('temperature', 0)).toEqual([5, 6, 7])
+    expect(series('precipitation', 0)).toEqual([0.2, 0.4, 1])
+    expect(series('wind', 0)).toEqual([12, 11, 12])
+    expect(series('windDirection', 0)).toEqual([270, 210, 220])
+    expect(series('cloud', 0)).toEqual([80, 90, null])
+    expect(series('temperature', 1)).toEqual([null, null, null])
+    expect(series('temperature', GRID_POINTS - 1)).toEqual([null, null, null])
+    expect(gridValue(unpackGrid(parseGrid({ current: { time: 0, temperature_2m: 1 } })), 'temperature', 0, 0)).toBe(1)
+    expect(() => parseGrid({})).toThrow('invalidResponse')
+  })
+  it('unpacks a grid from bytes at any offset and refuses a short one', () => {
+    const values = new Float64Array(5 * 2 * GRID_POINTS).map((_, index) => index)
+    const shifted = new Uint8Array(values.byteLength + 3)
+    shifted.set(new Uint8Array(values.buffer), 3)
+    const grid = unpackGrid({ times: [0, 1], values: shifted.subarray(3) })
+    expect(gridValue(grid, 'temperature', 1, 4)).toBe(GRID_POINTS + 4)
+    expect(gridValue(grid, 'cloud', 0, 0)).toBe(4 * 2 * GRID_POINTS)
+    expect(() => unpackGrid({ times: [0, 1, 2], values: new Uint8Array(values.buffer) })).toThrow('invalidResponse')
+  })
+})
+
+describe('forecast transport', () => {
+  it('cuts the days and hours a view shows from the full forecast, and keeps it whole when it holds no more', () => {
+    const full = parseForecast(SAMPLE, 48)
+    expect(sliceForecast(full, 16, 48)).toBe(full)
+    const cut = sliceForecast(full, 1, 2)
+    expect(cut.daily).toHaveLength(1)
+    expect(cut.hourly.map(row => row.time)).toEqual(full.hourly.slice(0, 2).map(row => row.time))
+    expect(cut.current).toBe(full.current)
+  })
+  it('turns a value Open-Meteo left out into null for the UI channel and back into NaN for the views', () => {
+    const forecast = parseForecast({ ...SAMPLE, current: { ...SAMPLE.current, relative_humidity_2m: null } }, 24)
+    expect(Number.isNaN(forecast.current.humidity)).toBe(true)
+    const sent = JSON.parse(JSON.stringify(forecast)) as Forecast
+    expect(sent.current.humidity).toBeNull()
+    expect(sent.hourly[0].apparent).toBeNull()
+    const revived = reviveForecast(sent)
+    expect(Number.isNaN(revived.current.humidity)).toBe(true)
+    expect(Number.isNaN(revived.hourly[0].apparent)).toBe(true)
+    expect(revived.current.temperature).toBe(forecast.current.temperature)
+    expect(revived.daily).toEqual(forecast.daily)
   })
 })
 
@@ -177,9 +217,9 @@ describe('backend', () => {
   it('asks the whole weather grid in one request and caches it', async () => {
     const host = backend(() => ({ status: 200, body: Array.from({ length: GRID_COLUMNS * GRID_ROWS }, () => ({ current: { time: 100, temperature_2m: 3 }, hourly: { time: [3600], temperature_2m: [4] } })) }))
     const bounds = { south: 46, west: 6, north: 48, east: 10 }
-    const data = await host.call('weather.grid', bounds) as { times: number[]; points: unknown[] }
+    const data = await host.call('weather.grid', bounds) as GridData
     await host.call('weather.grid', bounds)
-    expect(data.points).toHaveLength(GRID_COLUMNS * GRID_ROWS)
+    expect(gridValue(unpackGrid(data), 'temperature', 1, GRID_POINTS - 1)).toBe(4)
     expect(data.times).toEqual([100_000, 3600_000])
     expect(host.urls).toHaveLength(1)
     const url = new URL(host.urls[0])
@@ -191,18 +231,34 @@ describe('backend', () => {
     expect(url.searchParams.get('timeformat')).toBe('unixtime')
     await expect(host.call('weather.grid', { south: 48, west: 6, north: 46, east: 10 })).rejects.toThrow('invalidInput')
   })
-  it('asks for the forecast in metric units with the local time zone and caches it', async () => {
+  it('asks one full forecast per place in metric units with the local time zone and cuts every size from it', async () => {
     const host = backend(() => ({ status: 200, body: SAMPLE }))
-    const first = await host.call('forecast', { latitude: 47.3769, longitude: 8.5417, days: 3, hours: 12 })
-    await host.call('forecast', { latitude: 47.3769, longitude: 8.5417, days: 3, hours: 12 })
+    const first = await host.call('forecast', { latitude: 47.3769, longitude: 8.5417, days: 1, hours: 2 }) as Forecast
+    const full = await host.call('forecast', { latitude: 47.3769, longitude: 8.5417, days: 16, hours: 48 }) as Forecast
+    await host.call('forecast', { latitude: 47.3769, longitude: 8.5417 })
     expect(host.urls).toHaveLength(1)
     const url = new URL(host.urls[0])
     expect(url.host).toBe('api.open-meteo.com')
     expect(url.searchParams.get('timezone')).toBe('auto')
-    expect(url.searchParams.get('forecast_days')).toBe('3')
-    expect(url.searchParams.get('forecast_hours')).toBe('13')
+    expect(url.searchParams.get('forecast_days')).toBe('16')
+    expect(url.searchParams.get('forecast_hours')).toBe('49')
     expect(url.searchParams.has('temperature_unit')).toBe(false)
     expect(first).toMatchObject({ timezone: 'Europe/Zurich' })
+    expect(first.daily).toHaveLength(1)
+    expect(first.hourly).toHaveLength(2)
+    expect(full.daily).toHaveLength(2)
+    expect(full.hourly).toHaveLength(3)
+    // SAMPLE has no hourly feels-like values: they cross the channel as null, never as NaN.
+    expect(full.hourly[0].apparent).toBeNull()
+    expect(JSON.stringify(full)).not.toContain('NaN')
+  })
+  it('keeps at most a hundred places, dropping the least recently asked', async () => {
+    const host = backend(() => ({ status: 200, body: SAMPLE }))
+    for (let index = 0; index < 101; index++) await host.call('forecast', { latitude: index / 2, longitude: 2 })
+    await host.call('forecast', { latitude: 50, longitude: 2 })
+    expect(host.urls).toHaveLength(101)
+    await host.call('forecast', { latitude: 0, longitude: 2 })
+    expect(host.urls).toHaveLength(102)
   })
   it('names rate limits and refuses bad input', async () => {
     const host = backend(() => ({ status: 429, body: {} }))

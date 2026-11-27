@@ -3,7 +3,7 @@ import { parseFenceParams } from '@valley/plugin-sdk/fenceParams'
 export const MAX_DAYS = 16
 export const MAX_HOURS = 48
 
-export type WeatherView = 'forecast' | 'current' | 'hourly' | 'daily'
+type WeatherView = 'forecast' | 'current' | 'hourly' | 'daily'
 
 export type WeatherTarget =
   | { kind: 'place'; query: string }
@@ -16,7 +16,7 @@ export type WeatherFence =
 
 export interface Place { name: string; region: string; country: string; latitude: number; longitude: number }
 
-export interface CurrentWeather {
+interface CurrentWeather {
   time: string
   temperature: number
   apparent: number
@@ -42,15 +42,36 @@ export interface DayWeather {
   windMax: number
   uvMax: number | null
 }
-/** One Open-Meteo answer in its metric units (°C, km/h, mm, hPa); the view converts. */
-/** One point of the map's weather layer: Open-Meteo's values at a grid position, one entry per frame (now, then each coming hour). */
-export interface GridPoint { latitude: number; longitude: number; temperature: (number | null)[]; precipitation: (number | null)[]; wind: (number | null)[]; windDirection: (number | null)[]; cloud: (number | null)[] }
-/** The weather layer's grid: the frame times (ms since the epoch; the first is now) and every point. */
-export interface GridData { times: number[]; points: GridPoint[] }
 export const GRID_COLUMNS = 10
 export const GRID_ROWS = 7
 /** Frames of the layer's forecast animation after "now". */
 export const GRID_HOURS = 24
+export const GRID_POINTS = GRID_COLUMNS * GRID_ROWS
+/** The values of the map's weather layer, in Open-Meteo's metric units (°C, mm per hour, km/h, degrees, %). */
+export const GRID_SERIES = ['temperature', 'precipitation', 'wind', 'windDirection', 'cloud'] as const
+export type GridSeries = (typeof GRID_SERIES)[number]
+
+/**
+ * The weather layer as the backend answers it: the frame times (ms since the epoch; the first is now) and every value as
+ * float64 bytes, series by series (`GRID_SERIES`), then frame by frame, then point by point (rows north to south), NaN where
+ * Open-Meteo has none. One byte array crosses the sandbox in a single piece; 8 750 separate numbers cost ten times as much.
+ */
+export interface GridData { times: number[]; values: Uint8Array }
+/** The weather layer as the map reads it. */
+export interface Grid { times: number[]; series: Record<GridSeries, Float64Array> }
+
+export function unpackGrid(data: GridData): Grid {
+  const frames = data.times.length, size = frames * GRID_POINTS
+  const bytes = data.values.byteOffset % 8 ? data.values.slice() : data.values
+  if (bytes.byteLength !== size * GRID_SERIES.length * 8) throw new Error('invalidResponse')
+  const all = new Float64Array(bytes.buffer, bytes.byteOffset, size * GRID_SERIES.length)
+  return { times: data.times, series: Object.fromEntries(GRID_SERIES.map((key, index) => [key, all.subarray(index * size, (index + 1) * size)])) as Record<GridSeries, Float64Array> }
+}
+/** One value of the layer, or null where Open-Meteo has none. */
+export function gridValue(grid: Grid, series: GridSeries, frame: number, point: number): number | null {
+  const value = grid.series[series][frame * GRID_POINTS + point]
+  return Number.isNaN(value) || value === undefined ? null : value
+}
 
 /** The grid positions spread over a map view's bounds, rows from north to south, each at its cell's middle. */
 export function gridPositions(bounds: { south: number; west: number; north: number; east: number }, columns = GRID_COLUMNS, rows = GRID_ROWS): { latitude: number; longitude: number }[] {
@@ -66,6 +87,7 @@ export function gridPositions(bounds: { south: number; west: number; north: numb
   return out
 }
 
+/** One Open-Meteo answer in its metric units (°C, km/h, mm, hPa); the view converts. A value Open-Meteo left out is NaN. */
 export interface Forecast {
   latitude: number
   longitude: number
@@ -75,6 +97,31 @@ export interface Forecast {
   current: CurrentWeather
   hourly: HourWeather[]
   daily: DayWeather[]
+}
+
+/** Every view asks a place's forecast at this size once and shows the part it needs (`sliceForecast`). */
+export const FORECAST_DAYS = MAX_DAYS
+export const FORECAST_HOURS = MAX_HOURS
+
+/** The first `days` days and `hours` hours of a forecast; the same object when it holds no more. */
+export function sliceForecast(forecast: Forecast, days: number, hours: number): Forecast {
+  if (forecast.daily.length <= days && forecast.hourly.length <= hours) return forecast
+  return { ...forecast, daily: forecast.daily.slice(0, days), hourly: forecast.hourly.slice(0, hours) }
+}
+
+/**
+ * A forecast as it arrives from the backend. The UI channel carries only finite numbers, so the backend sends a value
+ * Open-Meteo left out as null (`JSON` turns NaN into null); here it becomes NaN again, which the views already handle.
+ */
+export function reviveForecast(raw: Forecast): Forecast {
+  const n = (value: number | null) => value ?? Number.NaN
+  const c = raw.current
+  return {
+    ...raw,
+    current: { ...c, temperature: n(c.temperature), apparent: n(c.apparent), humidity: n(c.humidity), precipitation: n(c.precipitation), code: n(c.code), pressure: n(c.pressure), wind: n(c.wind), gusts: n(c.gusts), windDirection: n(c.windDirection) },
+    hourly: raw.hourly.map(row => ({ ...row, temperature: n(row.temperature), apparent: n(row.apparent), code: n(row.code) })),
+    daily: raw.daily.map(row => ({ ...row, code: n(row.code), max: n(row.max), min: n(row.min), precipitation: n(row.precipitation), windMax: n(row.windMax) }))
+  }
 }
 
 const VIEWS: readonly WeatherView[] = ['forecast', 'current', 'hourly', 'daily']

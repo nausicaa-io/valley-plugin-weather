@@ -32,7 +32,7 @@ describe('weather fence view', () => {
     const view = mount(name => name === 'geocode' ? zurich : forecast)
     const host = view.show('location: Zürich\ndays: 2')
     await waitFor(() => expect(host.textContent).toContain('Slight rain'))
-    expect(view.calls).toEqual([['geocode', { query: 'Zürich', language: 'en' }], ['forecast', { latitude: 47.37, longitude: 8.55, days: 2, hours: 24 }]])
+    expect(view.calls).toEqual([['geocode', { query: 'Zürich', language: 'en' }], ['forecast', { latitude: 47.37, longitude: 8.55, days: 16, hours: 48 }]])
     const text = host.textContent!
     expect(host.querySelector('.weather-fence-title')!.textContent).toBe('Zürich')
     expect(host.querySelector('.weather-fence-place')!.textContent).toBe('Canton of Zurich, Switzerland')
@@ -48,6 +48,13 @@ describe('weather fence view', () => {
     expect(host.querySelectorAll('.weather-fence-hour')).toHaveLength(3)
     expect(host.querySelectorAll('.weather-fence-day')).toHaveLength(2)
     expect(host.querySelector('a')!.getAttribute('href')).toBe('https://open-meteo.com/')
+  })
+  it("shows only the days and hours it names, cut from the place's full forecast", async () => {
+    const view = mount(() => forecast)
+    const host = view.show('latitude: 47.37\nlongitude: 8.55\ndays: 1\nhours: 2')
+    await waitFor(() => expect(host.querySelectorAll('.weather-fence-day')).toHaveLength(1))
+    expect(host.querySelectorAll('.weather-fence-hour')).toHaveLength(2)
+    expect(view.calls).toEqual([['forecast', { latitude: 47.37, longitude: 8.55, days: 16, hours: 48 }]])
   })
   it('uses coordinates without geocoding and follows the app units', async () => {
     const view = mount(() => forecast, {}, { units: { temperature: 'f', wind: 'mph', precipitation: 'in', pressure: 'inhg' }, timeFormat: '12h' })
@@ -65,7 +72,7 @@ describe('weather fence view', () => {
     const view = mount(() => forecast, { home: { name: 'Zürich', region: 'Zurich', country: 'Switzerland', latitude: 47.37, longitude: 8.55 } })
     const host = view.show('view: daily')
     await waitFor(() => expect(host.querySelectorAll('.weather-fence-day')).toHaveLength(2))
-    expect(view.calls).toEqual([['forecast', { latitude: 47.37, longitude: 8.55, days: 7, hours: 24 }]])
+    expect(view.calls).toEqual([['forecast', { latitude: 47.37, longitude: 8.55, days: 16, hours: 48 }]])
     expect(host.querySelector('.weather-fence-title')!.textContent).toBe('Zürich')
     expect(host.querySelector('.weather-fence-now')).toBeNull()
     const empty = mount(() => forecast).show('view: current')

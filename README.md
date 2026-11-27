@@ -58,11 +58,11 @@ A block without a location uses the home place. The block refreshes every 15 min
 - Places: the app's address search (`api.ui.pickAddress`, `api.ui.settings.AddressField`; `addressSearch` permission), and `geocoding-api.open-meteo.com/v1/search` for typed text and code blocks.
 - Map tiles: `tile.openstreetmap.org`, read by the backend with a User-Agent naming the plugin, credited "© OpenStreetMap contributors"; Dark dims the same tiles.
 
-The package may reach only these three hosts. Forecasts are kept in memory for 10 minutes, places in the plugin cache for 30 days (a place that was not found for one day). Weather codes are the WMO interpretation codes Open-Meteo documents. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); every block credits it. The free API is for non-commercial use within its fair-use limits; when it answers with a rate limit, the block says so.
+The package may reach only these three hosts. Each place's forecast is asked once at its full size (16 days, 48 hours) and kept in memory for 10 minutes, shared by every view; map tiles are kept up to a few megabytes and the weather layer for 15 minutes per area; places stay in the plugin cache for 30 days (a place that was not found for one day). Weather codes are the WMO interpretation codes Open-Meteo documents. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); every block credits it. The free API is for non-commercial use within its fair-use limits; when it answers with a rate limit, the block says so.
 
 ## Development
 
-Node 24.19.0 and npm 11.17.0. Run `npm ci`, then `npm run check` (tests, typecheck, lint, build). SDK, testkit and build tools are vendored in `vendor/`. The weather glyphs in `src/icons.ts` are drawn for this plugin.
+Node 24.19.0 and npm 11.17.0. Run `npm ci`, then `npm run check` (tests, typecheck, lint, build). SDK, testkit and build tools are vendored in `vendor/`; `build.mjs` keeps unused SDK interop contracts out of the bundle. The weather glyphs in `src/icons.ts` are drawn for this plugin.
 
 ## License
 

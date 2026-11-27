@@ -23,7 +23,7 @@ export function publishPageDetails(instanceId: string | undefined, details: Page
   emit()
 }
 
-export const DETAIL_IDS = ['condition', 'temperature', 'feelsLike', 'highLow', 'wind', 'gusts', 'humidity', 'precipitation', 'rainChance', 'pressure', 'uv', 'sunrise', 'sunset', 'daylight', 'place', 'region', 'coordinates', 'elevation', 'timezone', 'updated', 'layer', 'source', 'mapData'] as const
+const DETAIL_IDS = ['condition', 'temperature', 'feelsLike', 'highLow', 'wind', 'gusts', 'humidity', 'precipitation', 'rainChance', 'pressure', 'uv', 'sunrise', 'sunset', 'daylight', 'place', 'region', 'coordinates', 'elevation', 'timezone', 'updated', 'layer', 'source', 'mapData'] as const
 
 const LABELS: Record<(typeof DETAIL_IDS)[number], string> = {
   condition: 'Conditions', temperature: 'Temperature', feelsLike: 'Feels like', highLow: 'High / low', wind: 'Wind', gusts: 'Gusts',

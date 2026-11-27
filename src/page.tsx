@@ -9,9 +9,11 @@
  */
 import { PLUGIN_SURFACE_V1, type MainWorkspaceViewProps, type UiVisual, type ValleyPluginApi } from '@valley/plugin-sdk'
 import { createCharts } from './charts'
+import { forecastStore } from './forecasts'
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
 import { glyphIconSrc, MINUS, PAUSE, PIN, PLAY, PLUS, SUNRISE, SUNSET, TARGET, WIND_ARROW } from './icons'
-import { createWeatherMap, MAP_LAYERS, type MapLayer } from './map'
+import { MAP_LAYERS, type MapLayer } from './layer'
+import { createWeatherMap } from './map'
 import { publishPageDetails } from './details'
 import { allPlaces, readHome } from './places'
 import { clockTime, compass, placeDetails, precipitation, pressure, samePlace, temperature, unitChoice, weatherCode, wind, lastSky, skyKey, type Forecast, type Place } from './weather'
@@ -51,10 +53,6 @@ export const PAGE_CSS = `
 .weather-page .weather-fence-day > span:first-child { padding-left: 0; }
 .weather-page .weather-fence-day > span:last-child { padding-right: 0; }
 .weather-page .weather-fence-day:first-child > span { border-top: 1px solid var(--border-light); }
-.weather-page .weather-chart { border: 0; border-radius: 0; background: transparent; padding: 0; margin-bottom: 12px; }
-.weather-page .weather-chart-head b { display: none; }
-.weather-page .weather-chart-key { margin-left: 0; }
-.weather-page .weather-map { border-radius: var(--radius); }
 .weather-page-foot { padding-top: 16px; border-top: 1px solid var(--border-light); color: var(--text-secondary); font-size: var(--smaller-font-size, 0.75rem); }
 .weather-page-foot a { color: inherit; }
 .weather-page-empty { display: grid; place-items: center; gap: 12px; padding: 60px 20px; color: var(--text-secondary); text-align: center; }
@@ -74,7 +72,6 @@ export const PAGE_CSS = `
   .weather-page .weather-map { height: 300px; }
   .weather-page .weather-map-legend { min-width: 110px; bottom: 26px; }
   .weather-page .weather-map-credit { left: 4px; max-width: calc(100% - 8px); box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-  .weather-page .weather-map-when { min-width: 0; }
   .weather-page .weather-map-at { min-width: 5.5em; }
   .weather-chart-key { flex-wrap: wrap; gap: 4px 12px; }
   .weather-chart-tipline { height: 40px; }
@@ -138,8 +135,8 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
   // The map layer chosen last, kept while the app runs.
   const layerChoice = api.runtime.getOrCreate('weather.layer', () => ({ value: 'temperature' as MapLayer }))
 
-  /** A place's map pin: the sky, the temperature and the name, loaded like a panel row. */
-  function Pin({ place }: { place: Place }): Node {
+  /** A place's map pin: the sky, the temperature and the name, loaded like a panel row; a pan does not render it again. */
+  const Pin = React.memo(function Pin({ place }: { place: Place }): Node {
     const ref = React.useRef<HTMLSpanElement>(null)
     const preferences = usePreferences()
     const fence = React.useMemo(() => spec(place), [place.latitude, place.longitude, place.name])
@@ -150,7 +147,7 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
       now ? h(Glyph, { code: now.code, isDay: now.isDay, size: 18 }) : null,
       now ? h('b', null, temperature(now.temperature, units.temperature)) : null,
       h('span', null, place.name))
-  }
+  })
 
   function Page({ instanceId }: MainWorkspaceViewProps): Node {
     const preferences = usePreferences()
@@ -235,14 +232,15 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
   }
 
   api.registerView('weather.page', Page)
-  // The sky of a tab without a fresh one, asked once at a time per tab; the page shares the same cached answer.
+  // The sky of a tab without a fresh one, asked once at a time per tab; every view shares the same forecast.
+  const forecasts = forecastStore(api)
   const asking = new Set<string>()
   const askSky = (instanceId: string | undefined) => {
     const id = instanceId ?? '', point = instancePoint(instanceId)
     if (!point || asking.has(id) || Date.now() - (tabTimes.get(id) ?? 0) < TAB_SKY_MS) return
     asking.add(id)
     const place = allPlaces(api).find(other => samePlace(other, { name: '', region: '', country: '', ...point }))
-    api.backend.call<Forecast>('forecast', { latitude: point.latitude, longitude: point.longitude, days: 16, hours: 48 })
+    forecasts.load(point)
       .then(forecast => setTab(instanceId, { title: tabs.get(id)?.title ?? place?.name ?? t('manifest.name'), visual: skyVisual(forecast) }), () => {})
       .finally(() => asking.delete(id))
   }

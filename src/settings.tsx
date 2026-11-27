@@ -19,7 +19,7 @@ const LABELS: Record<string, string> = { c: '°C', f: '°F', k: 'K', kmh: 'km/h'
 const pick = (units: ValleyUnits): Partial<ValleyUnits> => Object.fromEntries(KEYS.map(key => [key, units[key]]))
 
 /** Metric or imperial when every weather unit matches that system, else custom. */
-export function unitSystem(units: ValleyUnits): 'metric' | 'imperial' | 'custom' {
+function unitSystem(units: ValleyUnits): 'metric' | 'imperial' | 'custom' {
   if (KEYS.every(key => units[key] === METRIC_UNITS[key])) return 'metric'
   if (KEYS.every(key => units[key] === IMPERIAL_UNITS[key])) return 'imperial'
   return 'custom'

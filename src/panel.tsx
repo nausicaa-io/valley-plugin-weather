@@ -11,7 +11,7 @@ import type { AddressSearchResponse, AddressSuggestion, AddressValue, ValleyPlug
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
 import { CLOSE, HOME, OPEN, PLUS, SEARCH } from './icons'
 import { instancePoint, openWeatherPage } from './page'
-import { addPlace, allPlaces, readHome, readPlaces, removePlace, reorderPlaces, resolvePlace, savePlaces, setHome } from './places'
+import { addPlace, allPlaces, readHome, readPlaces, removePlace, resolvePlace, savePlaces, setHome } from './places'
 import { placeDetails, samePlace, temperature, unitChoice, weatherCode, type Place } from './weather'
 
 export const PANEL_CSS = `
@@ -37,14 +37,11 @@ export const PANEL_CSS = `
 .weather-panel-row.dragged { opacity: 0.45; }
 .weather-panel-drop { position: absolute; left: 0; right: 0; height: var(--drop-knob, 8px); background: var(--drop-indicator-fill, var(--accent-color)); pointer-events: none; z-index: 2; }
 .weather-panel-note { padding: 10px 12px; color: var(--text-secondary); font-size: var(--small-font-size); }
-.weather-panel-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border-light); border-radius: 0; background: transparent; color: var(--text-color); font: inherit; text-align: left; cursor: pointer; transition: background-color 120ms ease-out; }
-.weather-panel-row:hover { background: color-mix(in srgb, var(--title-color) 5%, transparent); }
+.weather-panel-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border-light); border-radius: 0; background: transparent; color: var(--text-color); font: inherit; text-align: left; cursor: pointer; transition: background-color 120ms ease-out; --weather-mask-bg: var(--background-color, var(--container-color)); }
+.weather-panel-row:hover { background: color-mix(in srgb, var(--title-color) 5%, transparent); --weather-mask-bg: color-mix(in srgb, var(--title-color) 5%, var(--background-color, var(--container-color))); }
 .weather-panel-row:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
-.weather-panel-row.active { background: var(--accent-tint-bg); }
+.weather-panel-row.active { background: var(--accent-tint-bg); --weather-mask-bg: color-mix(in srgb, var(--accent-color) 15%, var(--background-color, var(--container-color))); }
 .weather-panel-row.active .weather-panel-name b { color: var(--accent-color); }
-.weather-panel-row { --weather-mask-bg: var(--background-color, var(--container-color)); }
-.weather-panel-row:hover { --weather-mask-bg: color-mix(in srgb, var(--title-color) 5%, var(--background-color, var(--container-color))); }
-.weather-panel-row.active { --weather-mask-bg: color-mix(in srgb, var(--accent-color) 15%, var(--background-color, var(--container-color))); }
 @media (prefers-reduced-motion: reduce) { .weather-panel-row { transition: none; } }
 .weather-panel-name { display: grid; gap: 1px; min-width: 0; }
 .weather-panel-name b { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 600; color: var(--title-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -69,15 +66,31 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
   const problem = (error: unknown) => { const key = error instanceof Error ? error.message : ''; return t(key) === key ? t('serviceError') : t(key) }
   const key = (place: Place) => `${place.latitude.toFixed(3)},${place.longitude.toFixed(3)}`
 
-  /** The place shown by this plugin's page in the focused workspace tab (home for a page without one), followed live. */
+  /**
+   * The place shown by this plugin's page in the focused workspace tab (home for a page without one), followed live. Every
+   * app state change notifies, so the place is compared by value and the list is drawn again only when it really moves.
+   */
   function useActivePlace(home: Place | null): { latitude: number; longitude: number } | null {
     const read = () => { const tab = api.getState().activePluginTab; return tab?.pluginId === api.pluginId ? (tab.instanceId ? instancePoint(tab.instanceId) : home) : null }
     const [active, setActive] = React.useState(read)
-    React.useEffect(() => { setActive(read()); return api.subscribe(() => setActive(read())) }, [home?.latitude, home?.longitude])
+    const shown = React.useRef(active)
+    React.useEffect(() => {
+      const follow = () => {
+        const next = read(), current = shown.current
+        if (next === current || (next && current && next.latitude === current.latitude && next.longitude === current.longitude)) return
+        shown.current = next
+        setActive(next)
+      }
+      follow()
+      return api.subscribe(follow)
+    }, [home?.latitude, home?.longitude])
     return active
   }
 
-  function Row({ place, active, dragged, onMenu, onOpen, onPointerDown, suppress }: { place: Place; active: boolean; dragged: boolean; onMenu: (event: MouseEvent) => void; onOpen: (event: MouseEvent) => void; onPointerDown: (event: PointerEvent) => void; suppress: { current: boolean } }): Node {
+  /** What a row asks of its list; one object for the list's lifetime, so a row is drawn again only when its own props change. */
+  interface RowActions { open(place: Place, event: MouseEvent): void; menu(place: Place, event: MouseEvent): void; press(index: number, event: PointerEvent): void; suppressed(): boolean }
+
+  const Row = React.memo(function Row({ place, index, active, dragged, actions }: { place: Place; index: number; active: boolean; dragged: boolean; actions: RowActions }): Node {
     const ref = React.useRef<HTMLButtonElement>(null)
     const preferences = usePreferences()
     const fence = React.useMemo(() => spec(place), [place.latitude, place.longitude, place.name])
@@ -89,10 +102,11 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
     const bar = (width: string) => h('i', { className: 'weather-skeleton', style: { width }, 'aria-hidden': true })
     const line = forecast ? t(weatherCode(forecast.current.code).key) : state.error ? state.error.replace('{value}', place.name) : bar('5.5em')
     return h('button', {
-      ref, type: 'button', className: `weather-panel-row${active ? ' active' : ''}${dragged ? ' dragged' : ''}`, onPointerDown, 'aria-current': active ? 'page' : undefined, title: placeDetails(place) || undefined,
-      onClick: (event: MouseEvent) => { if (suppress.current) return; onOpen(event) },
+      ref, type: 'button', className: `weather-panel-row${active ? ' active' : ''}${dragged ? ' dragged' : ''}`, 'aria-current': active ? 'page' : undefined, title: placeDetails(place) || undefined,
+      onPointerDown: (event: PointerEvent) => actions.press(index, event),
+      onClick: (event: MouseEvent) => { if (!actions.suppressed()) actions.open(place, event) },
       onAuxClick: (event: MouseEvent) => { if (event.button === 1) { event.preventDefault(); openWeatherPage(api, place, true) } },
-      onContextMenu: (event: MouseEvent) => { event.preventDefault(); onMenu(event) },
+      onContextMenu: (event: MouseEvent) => { event.preventDefault(); actions.menu(place, event) },
       'aria-busy': loading || undefined
     },
     forecast ? h(Glyph, { code: forecast.current.code, isDay: forecast.current.isDay, size: 24 }) : loading ? h('i', { className: 'weather-skeleton glyph', 'aria-hidden': true }) : h('span', { style: { width: 24 } }),
@@ -103,7 +117,7 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
     h('span', { className: 'weather-panel-temp' },
       h('b', null, forecast ? temperature(forecast.current.temperature, units.temperature) : loading ? bar('1.6em') : '\u00a0'),
       h('span', { className: 'weather-panel-range' }, forecast && today ? `${temperature(today.max, units.temperature)} / ${temperature(today.min, units.temperature)}` : loading ? bar('4.2em') : '\u00a0')))
-  }
+  })
 
   /** The list itself; `active` is the place to mark, `onOpen` answers a click on a row. */
   function Places({ active, onOpen }: { active: { latitude: number; longitude: number } | null; onOpen: (place: Place, event: MouseEvent) => void }): Node {
@@ -138,7 +152,7 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
       const next = [...places]
       const [moved] = next.splice(from.from, 1)
       next.splice(target, 0, moved)
-      void reorderPlaces(api, next)
+      void savePlaces(api, next)
     }
 
     // The search field: suggestions replace the places while it holds text; one search runs at a time and only the latest text waits.
@@ -233,6 +247,15 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
       }
     }
 
+    const latest = React.useRef({ places, onOpen, menu })
+    latest.current = { places, onOpen, menu }
+    const actions = React.useMemo<RowActions>(() => ({
+      open: (place, event) => latest.current.onOpen(place, event),
+      menu: (place, event) => void latest.current.menu(place, event),
+      press: (index, event) => { if (event.button === 0 && latest.current.places.length > 1) press.current = { pointer: event.pointerId, from: index, y: event.clientY, moving: false } },
+      suppressed: () => suppress.current
+    }), [])
+
     return h('div', { className: 'weather-places' },
       h('div', { className: 'search-field-row weather-panel-add' },
         h('label', { className: 'search-field' },
@@ -255,15 +278,15 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
             from.moving = true
             listRef.current?.setPointerCapture?.(event.pointerId)
           }
-          setDrag({ from: from.from, ...dropAt(event.clientY) })
+          const next = { from: from.from, ...dropAt(event.clientY) }
+          setDrag(current => current && current.from === next.from && current.to === next.to && current.line === next.line ? current : next)
         },
         onPointerUp: (event: PointerEvent) => endDrag(event, true),
         onPointerCancel: (event: PointerEvent) => endDrag(event, false)
       },
         places.length ? places.map((place, index) => h(Row, {
-          key: key(place), place, dragged: drag?.from === index, suppress,
-          active: Boolean(active && samePlace(active as Place, place)), onMenu: event => void menu(place, event), onOpen: event => onOpen(place, event),
-          onPointerDown: (event: PointerEvent) => { if (event.button === 0 && places.length > 1) press.current = { pointer: event.pointerId, from: index, y: event.clientY, moving: false } }
+          key: key(place), place, index, dragged: drag?.from === index, actions,
+          active: Boolean(active && samePlace(active as Place, place))
         }))
           : h('div', { className: 'weather-panel-note' }, t('panel.empty')),
         drag ? h('div', { className: 'weather-panel-drop', 'aria-hidden': true, style: { top: drag.line - 4 } }) : null))

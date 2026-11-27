@@ -3,11 +3,11 @@ import { act, fireEvent, waitFor } from '@testing-library/react'
 import { registerWeatherSidebar } from '../src/sidebar'
 import { instancePoint, openWeatherPage, placeInstance, registerWeatherPage } from '../src/page'
 import { registerWeatherSettings } from '../src/settings'
-import { CENTER_ZOOM, centerView, fitView, project, zoomed } from '../src/map'
+import { CENTER_ZOOM, centerView, project, zoomed } from '../src/layer'
 import { niceStep } from '../src/charts'
 import { daylight, publishPageDetails, registerWeatherDetails } from '../src/details'
 import { lastSky, placeFromAddress, savedPlaces, skyKey } from '../src/weather'
-import { forecast, harness, place, settle, t } from './harness'
+import { forecast, gridAnswer, harness, place, settle, t } from './harness'
 
 const zurich = place('Zürich'), tokyo = place('Tokyo', 35.69, 139.69)
 
@@ -19,7 +19,7 @@ describe('right sidebar', () => {
     await waitFor(() => expect(view.container.querySelectorAll('.weather-fence-day')).toHaveLength(2))
     expect(view.container.querySelector('.weather-today-place')!.textContent).toBe('Zürich')
     expect(view.container.querySelector('.weather-today-detail')).toBeNull()
-    expect(h.calls[0]).toEqual(['forecast', { latitude: 47.37, longitude: 8.55, days: 7, hours: 24 }])
+    expect(h.calls[0]).toEqual(['forecast', { latitude: 47.37, longitude: 8.55, days: 16, hours: 48 }])
     fireEvent.click(view.container.querySelector('.weather-today-place')!)
     const rows = () => [...view.container.querySelectorAll('.weather-panel-row')]
     await waitFor(() => expect(rows()).toHaveLength(2))
@@ -136,8 +136,7 @@ describe('weather page', () => {
     await settle()
   })
   it('steps the weather layer through the coming hours with the slider and Play', async () => {
-    const point = { latitude: 47, longitude: 8, temperature: [3, 4, 5], precipitation: [0, 0.5, 1], wind: [5, 6, 7], windDirection: [90, 90, 90], cloud: [50, 60, 70] }
-    const grid = { times: [Date.now(), Date.now() + 3_600_000, Date.now() + 7_200_000], points: Array.from({ length: 70 }, () => point) }
+    const grid = gridAnswer(3)
     const h = harness({ home: zurich, places: [zurich] }, name => name === 'weather.grid' ? grid : forecast)
     registerWeatherPage(h.api, { t })
     const view = h.show('weather.page', { navigation: {} })
@@ -236,12 +235,8 @@ describe('places, map and chart helpers', () => {
     expect(placeFromAddress({ text: 'typed only' })).toBeNull()
     expect(savedPlaces([zurich, { ...zurich, name: 'Same spot' }, { name: '', latitude: 1, longitude: 2 }, { name: 'X', latitude: 91, longitude: 0 }, tokyo])).toEqual([zurich, tokyo])
   })
-  it('projects, fits and zooms the map', () => {
+  it('projects, centres and zooms the map', () => {
     expect(project(0, 0, 0)).toEqual({ x: 128, y: 128 })
-    const one = fitView([zurich], 800, 340)
-    expect(one.zoom).toBe(9)
-    const both = fitView([zurich, tokyo], 800, 340)
-    expect(both.zoom).toBeLessThan(5)
     expect(centerView(zurich)).toEqual({ zoom: CENTER_ZOOM, ...project(zurich.latitude, zurich.longitude, CENTER_ZOOM) })
     expect(zoomed({ zoom: 3, x: 100, y: 50 }, 1)).toEqual({ zoom: 4, x: 200, y: 100 })
     expect(zoomed({ zoom: 18, x: 1, y: 1 }, 1).zoom).toBe(18)

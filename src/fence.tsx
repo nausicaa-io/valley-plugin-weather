@@ -15,8 +15,9 @@
 import type { ValleyPluginApi } from '@valley/plugin-sdk'
 import codeBlockExamples from './codeBlockExamples.json'
 import { DROP, glyphShapes, SUNRISE, SUNSET, WIND_ARROW, type Shape } from './icons'
-import { lastSky, skyKey,
-  clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
+import { forecastStore } from './forecasts'
+import {
+  clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, sliceForecast, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
   type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence, type WeatherTarget
 } from './weather'
 
@@ -24,11 +25,10 @@ const REFRESH_MS = 15 * 60_000
 const RETRY_MS = 60_000
 
 export const FENCE_CSS = `
-.weather-fence { container-type: inline-size; margin: 0.75em 0; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color); overflow: hidden; font-size: var(--small-font-size); color: var(--text-color); }
+.weather-fence { container-type: inline-size; margin: 0.75em 0; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--container-color); overflow: hidden; font-size: var(--small-font-size); color: var(--text-color); --weather-mask-bg: var(--container-color); }
 .weather-svg { display: block; flex: none; }
 .weather-svg .weather-mask { fill: var(--weather-mask-bg, var(--container-color)); }
 .weather-svg .weather-dot { fill: currentColor; stroke: none; }
-.weather-fence { --weather-mask-bg: var(--container-color); }
 .weather-fence-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
 .weather-fence-title { font-weight: 600; color: var(--title-color); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weather-fence-place { color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -104,41 +104,48 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
     return { language: api.ui.language(), format, appUnits: api.settings.core.get('units'), home: savedPlace(api.settings.get().home) }
   }
 
-  type Loaded = { place: Place | null; forecast: Forecast }
+  const forecasts = forecastStore(api)
+  /** `forecast` is the part the block shows, cut from `source`, the place's full forecast. */
+  type Loaded = { place: Place | null; forecast: Forecast; source: Forecast }
+  type State = { data?: Loaded; error?: string }
+  /** The point of a target that needs no lookup (a saved place or coordinates). */
+  const pointOf = (target: WeatherTarget | null) => target?.kind === 'saved' ? target.place : target?.kind === 'point' ? target : null
   function useWeather(fence: WeatherSpec, home: Place | null, language: string, ref: { current: HTMLElement | null }) {
-    const [state, setState] = React.useState<{ data?: Loaded; error?: string; at?: Date }>({})
     const target: WeatherTarget | null = fence.target ?? (home ? { kind: 'saved', place: home } : null)
     const key = JSON.stringify([target, fence.days, fence.hours, target?.kind === 'place' ? language : ''])
+    const loaded = (source: Forecast): Loaded => ({ place: target?.kind === 'saved' ? target.place : null, forecast: sliceForecast(source, fence.days, fence.hours), source })
+    // A place another view already loaded is shown at once, without a loading state.
+    const known = (): State => { const point = pointOf(target), source = point && forecasts.peek(point); return source ? { data: loaded(source) } : {} }
+    const [state, setState] = React.useState(known)
+    const shown = React.useRef(key)
     React.useEffect(() => {
       if (!target) return
       let alive = true
       const load = async (): Promise<Loaded> => {
-        let place: Place | null = null
-        let point: { latitude: number; longitude: number }
-        if (target.kind === 'place') {
-          place = await api.backend.call<Place | null>('geocode', { query: target.query, language })
-          if (!place) throw new Error('fence.noPlace')
-          point = place
-        } else if (target.kind === 'saved') { place = target.place; point = target.place } else point = target
-        const forecast = await api.backend.call<Forecast>('forecast', { latitude: point.latitude, longitude: point.longitude, days: fence.days, hours: fence.hours })
-        lastSky.set(skyKey(point), { code: forecast.current.code, isDay: forecast.current.isDay })
-        return { place, forecast }
+        const point = pointOf(target)
+        if (point) return loaded(await forecasts.load(point))
+        if (target.kind !== 'place') throw new Error('fence.noPlace')
+        const place = await api.backend.call<Place | null>('geocode', { query: target.query, language })
+        if (!place) throw new Error('fence.noPlace')
+        return { ...loaded(await forecasts.load(place)), place }
       }
       const view = ref.current?.ownerDocument.defaultView ?? window
-      const shown = () => Boolean(ref.current?.isConnected) && ref.current!.ownerDocument.visibilityState === 'visible'
+      const visible = () => Boolean(ref.current?.isConnected) && ref.current!.ownerDocument.visibilityState === 'visible'
       let retry = 0
       // A failed load is tried again after a minute; a shown block refreshes every 15 minutes.
       const run = () => {
         view.clearTimeout(retry)
-        load().then(data => { if (alive) setState({ data, at: new Date() }) }, error => {
+        load().then(data => {
+          if (alive) setState(previous => previous.data?.source === data.source && previous.data.place === data.place && !previous.error ? previous : { data })
+        }, error => {
           if (!alive) return
           setState(previous => ({ ...previous, error: problem(error) }))
-          retry = view.setTimeout(() => { if (alive && shown()) run() }, RETRY_MS)
+          retry = view.setTimeout(() => { if (alive && visible()) run() }, RETRY_MS)
         })
       }
-      setState({})
+      if (shown.current !== key) { shown.current = key; setState(known()) }
       run()
-      const timer = view.setInterval(() => { if (shown()) run() }, REFRESH_MS)
+      const timer = view.setInterval(() => { if (visible()) run() }, REFRESH_MS)
       return () => { alive = false; view.clearInterval(timer); view.clearTimeout(retry) }
     }, [key])
     return { state, target }
@@ -244,7 +251,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
     return h(Weather, { fence })
   }
 
-  return { Days, Glyph, Hours, Icon, Now, View, Weather, usePreferences, useWeather }
+  return { Days, Glyph, Hours, Icon, View, Weather, usePreferences, useWeather }
 }
 
 export function registerWeatherFence(api: ValleyPluginApi, context: WeatherFenceContext): () => void {

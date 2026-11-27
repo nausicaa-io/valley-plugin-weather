@@ -1,22 +1,27 @@
 import type { PluginBackendApi } from '@valley/plugin-sdk'
-import { GRID_COLUMNS, GRID_HOURS, GRID_ROWS, MAX_DAYS, MAX_HOURS, gridPositions, type DayWeather, type Forecast, type GridData, type GridPoint, type HourWeather, type Place } from '../weather'
+import { FORECAST_DAYS, FORECAST_HOURS, GRID_COLUMNS, GRID_HOURS, GRID_POINTS, GRID_ROWS, GRID_SERIES, MAX_DAYS, MAX_HOURS, gridPositions, sliceForecast, type DayWeather, type Forecast, type GridData, type GridSeries, type HourWeather, type Place } from '../weather'
 
 const FORECAST_HOST = 'api.open-meteo.com'
 /** OpenStreetMap's own tile server, free with attribution and a client that names itself. */
 const TILE_HOST = 'tile.openstreetmap.org'
 const TILE_CLIENT = 'Valley-Weather (+https://github.com/nausicaa-io/valley-plugin-weather)'
-export const MAX_TILE_ZOOM = 18
+const MAX_TILE_ZOOM = 18
 const GEOCODING_HOST = 'geocoding-api.open-meteo.com'
 const FORECAST_TTL = 10 * 60_000
 const PLACE_TTL = 30 * 86_400_000
 const CURRENT = 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
 const HOURLY = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m'
 const DAILY = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,wind_speed_10m_max,uv_index_max'
-const GRID_VALUES = 'temperature_2m,precipitation,wind_speed_10m,wind_direction_10m,cloud_cover'
+const GRID_KEYS: Record<GridSeries, string> = { temperature: 'temperature_2m', precipitation: 'precipitation', wind: 'wind_speed_10m', windDirection: 'wind_direction_10m', cloud: 'cloud_cover' }
+const GRID_VALUES = GRID_SERIES.map(series => GRID_KEYS[series]).join(',')
 const GRID_TTL = 15 * 60_000
 const LANGUAGES = new Set(['en', 'de', 'es', 'fr', 'zh'])
 const MAX_PARALLEL = 2
 const MAX_TILE_PARALLEL = 6
+/** Kept answers: forecasts by place, layer grids by area, map tiles by their PNG size (base64 text, one byte a character). */
+const MAX_FORECASTS = 100
+const MAX_GRIDS = 24
+const MAX_TILE_BYTES = 6 * 1024 * 1024
 const RATE_LIMIT_RETRIES = 1
 
 /** JSON from a base64 body, read as UTF-8. */
@@ -95,34 +100,48 @@ export function parseForecast(body: unknown, hours: number): Forecast {
 }
 
 /**
- * An Open-Meteo answer for several positions (an array, or one object for one position) as the layer's
- * frames: the current values first, then the coming hours (unix times; every position shares them).
+ * An Open-Meteo answer for the grid's positions (an array in `gridPositions` order, or one object for one position) as
+ * the layer's frames: the current values first, then the coming hours (unix times; every position shares them), packed
+ * as `GridData`.
  */
-export function parseGrid(body: unknown, positions: { latitude: number; longitude: number }[]): GridData {
+export function parseGrid(body: unknown): GridData {
   const answers = (Array.isArray(body) ? body : [body]).map(record)
   const first = answers[0] ?? {}
   const now = number(record(first.current).time)
   if (Number.isNaN(now)) throw new Error('invalidResponse')
   const hourTimes = list(record(first.hourly).time).map(number)
-  const hours = hourTimes.map((time, index) => ({ time, index })).filter(hour => hour.time > now).slice(0, GRID_HOURS)
-  const series = (answer: Record<string, unknown>, key: string): (number | null)[] => {
-    const values = list(record(answer.hourly)[key])
-    return [optional(record(answer.current)[key]), ...hours.map(hour => optional(values[hour.index]))]
-  }
-  return {
-    times: [now, ...hours.map(hour => hour.time)].map(time => time * 1000),
-    points: positions.map((position, index): GridPoint => {
-      const answer = answers[index] ?? {}
-      return {
-        ...position,
-        temperature: series(answer, 'temperature_2m'),
-        precipitation: series(answer, 'precipitation'),
-        wind: series(answer, 'wind_speed_10m'),
-        windDirection: series(answer, 'wind_direction_10m'),
-        cloud: series(answer, 'cloud_cover')
+  const hours: number[] = []
+  for (let index = 0; index < hourTimes.length && hours.length < GRID_HOURS; index++) if (hourTimes[index] > now) hours.push(index)
+  const frames = hours.length + 1, size = frames * GRID_POINTS
+  const values = new Float64Array(size * GRID_SERIES.length).fill(Number.NaN)
+  GRID_SERIES.forEach((series, seriesIndex) => {
+    const key = GRID_KEYS[series], base = seriesIndex * size
+    for (let point = 0; point < Math.min(GRID_POINTS, answers.length); point++) {
+      const answer = answers[point], current = record(answer.current), hourly = list(record(answer.hourly)[key])
+      const present = current[key]
+      if (typeof present === 'number' && Number.isFinite(present)) values[base + point] = present
+      for (let frame = 1; frame < frames; frame++) {
+        const value = hourly[hours[frame - 1]]
+        if (typeof value === 'number' && Number.isFinite(value)) values[base + frame * GRID_POINTS + point] = value
       }
-    })
-  }
+    }
+  })
+  return { times: [now, ...hours.map(index => hourTimes[index])].map(time => time * 1000), values: new Uint8Array(values.buffer) }
+}
+
+/** A value for the UI channel, which carries only finite numbers: `JSON` turns NaN (a value Open-Meteo left out) into null. */
+const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+/** Keeps `value` as the most recently used entry; the least recently used go first beyond `max`. */
+function remember<K, V>(cache: Map<K, V>, key: K, value: V, max: number): void {
+  cache.delete(key)
+  cache.set(key, value)
+  while (cache.size > max) cache.delete(cache.keys().next().value!)
+}
+function recall<K, V>(cache: Map<K, V>, key: K): V | undefined {
+  const value = cache.get(key)
+  if (value !== undefined) { cache.delete(key); cache.set(key, value) }
+  return value
 }
 
 function input(value: unknown): Record<string, unknown> {
@@ -189,22 +208,25 @@ export function register(api: PluginBackendApi, { rateLimitPauseMs = 2000 }: { r
     return place
   }
 
+  // One request per place at the full size (16 days, 48 hours), whatever part a view shows: the sidebars, the pins, the
+  // page and every note block share it and get their part cut from it.
   const forecast = async (raw: unknown): Promise<Forecast> => {
     const value = input(raw)
     const latitude = bounded(value.latitude, 90), longitude = bounded(value.longitude, 180)
     const days = whole(value.days ?? 7, MAX_DAYS), hours = whole(value.hours ?? 24, MAX_HOURS)
-    const key = `${latitude.toFixed(3)},${longitude.toFixed(3)}:${days}:${hours}`
-    const hit = forecasts.get(key)
-    if (hit && Date.now() - hit.at < FORECAST_TTL) return hit.value
-    const query = new URLSearchParams({
-      latitude: latitude.toFixed(4), longitude: longitude.toFixed(4), current: CURRENT, hourly: HOURLY, daily: DAILY,
-      timezone: 'auto', forecast_days: String(days), forecast_hours: String(hours + 1)
-    })
-    const pending = request(`https://${FORECAST_HOST}/v1/forecast?${query}`).then(body => parseForecast(body, hours))
-    forecasts.set(key, { at: Date.now(), value: pending })
-    pending.catch(() => { if (forecasts.get(key)?.value === pending) forecasts.delete(key) })
-    if (forecasts.size > 200) forecasts.delete(forecasts.keys().next().value!)
-    return pending
+    const key = `${latitude.toFixed(3)},${longitude.toFixed(3)}`
+    let hit = recall(forecasts, key)
+    if (!hit || Date.now() - hit.at >= FORECAST_TTL) {
+      const query = new URLSearchParams({
+        latitude: latitude.toFixed(4), longitude: longitude.toFixed(4), current: CURRENT, hourly: HOURLY, daily: DAILY,
+        timezone: 'auto', forecast_days: String(FORECAST_DAYS), forecast_hours: String(FORECAST_HOURS + 1)
+      })
+      const pending = request(`https://${FORECAST_HOST}/v1/forecast?${query}`).then(body => wire(parseForecast(body, FORECAST_HOURS)))
+      hit = { at: Date.now(), value: pending }
+      remember(forecasts, key, hit, MAX_FORECASTS)
+      pending.catch(() => { if (forecasts.get(key)?.value === pending) forecasts.delete(key) })
+    }
+    return sliceForecast(await hit.value, days, hours)
   }
 
   /** The map's weather layer: current values and the coming hours on a grid over the shown bounds, all positions in one Open-Meteo request. */
@@ -214,24 +236,25 @@ export function register(api: PluginBackendApi, { rateLimitPauseMs = 2000 }: { r
     if (north <= south || east <= west || east - west > 720) throw new Error('invalidInput')
     const positions = gridPositions({ south, west, north, east }, GRID_COLUMNS, GRID_ROWS)
     const key = positions.map(position => `${position.latitude.toFixed(2)},${position.longitude.toFixed(2)}`).join(';')
-    const hit = grids.get(key)
+    const hit = recall(grids, key)
     if (hit && Date.now() - hit.at < GRID_TTL) return hit.value
     const query = new URLSearchParams({
       latitude: positions.map(position => position.latitude.toFixed(3)).join(','),
       longitude: positions.map(position => position.longitude.toFixed(3)).join(','),
       current: GRID_VALUES, hourly: GRID_VALUES, forecast_hours: String(GRID_HOURS + 1), timeformat: 'unixtime', timezone: 'GMT'
     })
-    const pending = request(`https://${FORECAST_HOST}/v1/forecast?${query}`).then(body => parseGrid(body, positions))
-    grids.set(key, { at: Date.now(), value: pending })
+    const pending = request(`https://${FORECAST_HOST}/v1/forecast?${query}`).then(body => parseGrid(body))
+    remember(grids, key, { at: Date.now(), value: pending }, MAX_GRIDS)
     pending.catch(() => { if (grids.get(key)?.value === pending) grids.delete(key) })
-    if (grids.size > 60) grids.delete(grids.keys().next().value!)
     return pending
   }
 
-  // Map tiles: at most six requests at once (a fast pan asks for dozens), the last 400 kept, and a failed one asked once more.
+  // Map tiles: at most six requests at once (a fast pan asks for dozens), the last used 6 MB kept (OpenStreetMap asks clients
+  // to cache), and a failed one asked once more.
   let tilesRunning = 0
   const tilesWaiting: (() => void)[] = []
   const tileCache = new Map<string, string>()
+  let tileBytes = 0
   const tileSlot = async () => {
     while (tilesRunning >= MAX_TILE_PARALLEL) await new Promise<void>(resolve => tilesWaiting.push(resolve))
     tilesRunning++
@@ -243,7 +266,7 @@ export function register(api: PluginBackendApi, { rateLimitPauseMs = 2000 }: { r
     const whole = (value: unknown, limit: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < limit
     if (!whole(z, MAX_TILE_ZOOM + 1) || !whole(x, 2 ** z) || !whole(y, 2 ** z)) throw new Error('invalidInput')
     const key = `${z}/${x}/${y}`
-    const cached = tileCache.get(key)
+    const cached = recall(tileCache, key)
     if (cached) return cached
     for (let attempt = 0; ; attempt++) {
       if (disposed) throw new Error('unavailable')
@@ -251,8 +274,13 @@ export function register(api: PluginBackendApi, { rateLimitPauseMs = 2000 }: { r
       try {
         const result = await api.network.fetch({ url: `https://${TILE_HOST}/${key}.png`, headers: { 'User-Agent': TILE_CLIENT }, timeoutMs: 10_000, maxResponseBytes: 1_000_000 })
         if (result.status === 200) {
+          tileBytes += result.bodyBase64.length - (tileCache.get(key)?.length ?? 0)
           tileCache.set(key, result.bodyBase64)
-          if (tileCache.size > 400) tileCache.delete(tileCache.keys().next().value!)
+          while (tileBytes > MAX_TILE_BYTES && tileCache.size > 1) {
+            const [oldest, base64] = tileCache.entries().next().value!
+            tileCache.delete(oldest)
+            tileBytes -= base64.length
+          }
           return result.bodyBase64
         }
         if (attempt >= 1 || (result.status !== 429 && result.status < 500)) throw new Error('serviceError')
@@ -276,5 +304,6 @@ export function register(api: PluginBackendApi, { rateLimitPauseMs = 2000 }: { r
     forecasts.clear()
     grids.clear()
     tileCache.clear()
+    tileBytes = 0
   }
 }
