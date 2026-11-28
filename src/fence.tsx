@@ -17,7 +17,7 @@ import codeBlockExamples from './codeBlockExamples.json'
 import { DROP, glyphShapes, SUNRISE, SUNSET, WIND_ARROW, type Shape } from './icons'
 import { forecastStore } from './forecasts'
 import {
-  clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, sliceForecast, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
+  uvIndex, clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, sliceForecast, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
   type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence, type WeatherTarget
 } from './weather'
 
@@ -171,6 +171,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
         fact(t('humidity'), `${Math.round(now.humidity)} %`),
         fact(t('precipitation'), precipitation(now.precipitation, units.precipitation)),
         fact(t('pressure'), pressure(now.pressure, units.pressure)),
+        Number.isNaN(now.uv) ? null : fact(t('page.uv'), uvIndex(now.uv, t)),
         today?.sunrise && today.sunset
           ? fact(t('sun'), h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
             h(Icon, { shapes: SUNRISE, size: 14, title: t('sunrise') }), clockTime(today.sunrise, format),

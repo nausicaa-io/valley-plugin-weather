@@ -16,7 +16,7 @@ import { MAP_LAYERS, type MapLayer } from './layer'
 import { createWeatherMap } from './map'
 import { publishPageDetails } from './details'
 import { allPlaces, readHome } from './places'
-import { clockTime, compass, placeDetails, precipitation, pressure, samePlace, temperature, unitChoice, weatherCode, wind, lastSky, skyKey, type Forecast, type Place } from './weather'
+import { clockTime, compass, placeDetails, precipitation, pressure, samePlace, temperature, unitChoice, uvIndex, weatherCode, wind, lastSky, skyKey, type Forecast, type Place } from './weather'
 
 export const PAGE_CSS = `
 .weather-page { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--background-color, transparent); }
@@ -201,7 +201,8 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
         fact(t('precipitation'), precipitation(forecast.current.precipitation, units.precipitation)),
         fact(t('pressure'), pressure(forecast.current.pressure, units.pressure)),
         today && today.precipitationProbability !== null ? fact(t('page.rainChance'), `${today.precipitationProbability} %`) : null,
-        today?.uvMax !== null && today?.uvMax !== undefined ? fact(t('page.uv'), String(Math.round(today.uvMax))) : null,
+        Number.isNaN(forecast.current.uv) ? null : fact(t('page.uv'), uvIndex(forecast.current.uv, t)),
+        today?.uvMax !== null && today?.uvMax !== undefined ? fact(t('page.uvMax'), uvIndex(today.uvMax, t)) : null,
         today?.sunrise ? fact(t('sunrise'), h(React.Fragment, null, h(Icon, { shapes: SUNRISE, size: 14 }), clockTime(today.sunrise, preferences.format))) : null,
         today?.sunset ? fact(t('sunset'), h(React.Fragment, null, h(Icon, { shapes: SUNSET, size: 14 }), clockTime(today.sunset, preferences.format))) : null))
       : h('section', { className: 'weather-section' }, h('div', { className: 'weather-page-empty' }, state.error ?? t('fence.loading')))

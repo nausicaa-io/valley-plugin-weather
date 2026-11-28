@@ -28,8 +28,10 @@ interface CurrentWeather {
   wind: number
   gusts: number
   windDirection: number
+  /** UV index now; NaN when Open-Meteo has none. */
+  uv: number
 }
-export interface HourWeather { time: string; temperature: number; apparent: number; precipitationProbability: number | null; precipitation: number | null; code: number; isDay: boolean; wind: number | null }
+export interface HourWeather { time: string; temperature: number; apparent: number; precipitationProbability: number | null; precipitation: number | null; code: number; isDay: boolean; wind: number | null; uv: number | null }
 export interface DayWeather {
   date: string
   code: number
@@ -118,7 +120,7 @@ export function reviveForecast(raw: Forecast): Forecast {
   const c = raw.current
   return {
     ...raw,
-    current: { ...c, temperature: n(c.temperature), apparent: n(c.apparent), humidity: n(c.humidity), precipitation: n(c.precipitation), code: n(c.code), pressure: n(c.pressure), wind: n(c.wind), gusts: n(c.gusts), windDirection: n(c.windDirection) },
+    current: { ...c, temperature: n(c.temperature), apparent: n(c.apparent), humidity: n(c.humidity), precipitation: n(c.precipitation), code: n(c.code), pressure: n(c.pressure), wind: n(c.wind), gusts: n(c.gusts), windDirection: n(c.windDirection), uv: n(c.uv) },
     hourly: raw.hourly.map(row => ({ ...row, temperature: n(row.temperature), apparent: n(row.apparent), code: n(row.code) })),
     daily: raw.daily.map(row => ({ ...row, code: n(row.code), max: n(row.max), min: n(row.min), precipitation: n(row.precipitation), windMax: n(row.windMax) }))
   }
@@ -167,6 +169,14 @@ export function parseWeatherFence(code: string): WeatherFence {
   }
   return { kind: 'weather', target, name: value('name') || value('title'), view, days, hours, system: rawUnits ? rawUnits as 'metric' | 'imperial' : null }
 }
+
+/** The WHO UV index band of a value (rounded first), as a catalog key: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11+ extreme. */
+export function uvLevel(index: number): string {
+  const value = Math.round(index)
+  return value <= 2 ? 'uv.low' : value <= 5 ? 'uv.moderate' : value <= 7 ? 'uv.high' : value <= 10 ? 'uv.veryHigh' : 'uv.extreme'
+}
+/** A UV index with its band: "3 · Moderate". */
+export const uvIndex = (index: number, t: (key: string) => string) => `${Math.max(0, Math.round(index))} · ${t(uvLevel(index))}`
 
 export type Glyph = 'clear' | 'partly' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'freezing' | 'snow' | 'showers' | 'snowShowers' | 'thunder'
 

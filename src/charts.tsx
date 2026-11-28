@@ -4,7 +4,7 @@
  * Hovering shows the values of the hour or day under the pointer.
  */
 import type { ValleyPluginApi } from '@valley/plugin-sdk'
-import { hourLabel, precipitation, temperature, weekday, wind, type DayWeather, type HourWeather, type UnitChoice } from './weather'
+import { hourLabel, precipitation, temperature, uvIndex, weekday, wind, type DayWeather, type HourWeather, type UnitChoice } from './weather'
 
 export const CHART_CSS = `
 .weather-chart { position: relative; margin-bottom: 12px; }
@@ -139,7 +139,7 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
         h('b', null, `${weekday(at.time.slice(0, 10), language)} ${hourLabel(at.time, format)}${format === '24h' ? ':00' : ''}`),
         h('span', null, `${t('page.temperature')} ${temperature(at.temperature, units.temperature)} · ${t('feelsLike')} ${temperature(at.apparent, units.temperature)}`),
         h('span', null, `${t('page.rainChance')} ${at.precipitationProbability ?? 0} %${at.precipitation ? ` · ${precipitation(at.precipitation, units.precipitation)}` : ''}`),
-        at.wind !== null ? h('span', null, `${t('wind')} ${wind(at.wind, units.wind)}`) : null) : null)
+        at.wind !== null || at.uv != null ? h('span', null, [at.wind !== null ? `${t('wind')} ${wind(at.wind, units.wind)}` : '', at.uv != null ? `${t('page.uv')} ${uvIndex(at.uv, t)}` : ''].filter(Boolean).join(' · ')) : null) : null)
   }
 
   const DAY = { left: 34, right: 8, top: 18, plot: 140, gap: 22, band: 34, bottom: 20 }
@@ -202,7 +202,7 @@ export function createCharts(api: ValleyPluginApi, t: (key: string) => string) {
           h('b', null, hover === 0 ? t('today') : weekday(at.date, language)),
           h('span', null, `${t('high')} ${temperature(at.max, units.temperature)} · ${t('low')} ${temperature(at.min, units.temperature)}`),
           h('span', null, `${t('precipitation')} ${precipitation(at.precipitation || 0, units.precipitation)}${at.precipitationProbability ? ` · ${at.precipitationProbability} %` : ''}`),
-          h('span', null, `${t('wind')} ${wind(at.windMax, units.wind)}${at.uvMax !== null ? ` · UV ${Math.round(at.uvMax)}` : ''}`)) : null),
+          h('span', null, `${t('wind')} ${wind(at.windMax, units.wind)}${at.uvMax !== null ? ` · ${t('page.uv')} ${uvIndex(at.uvMax, t)}` : ''}`)) : null),
       h('svg', {
         width, height, role: 'img', 'aria-label': t('page.nextDays'),
         onPointerMove: (event: PointerEvent) => {

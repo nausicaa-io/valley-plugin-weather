@@ -7,7 +7,7 @@
  */
 import { PLUGIN_METADATA_V1, WORKSPACE_DETAILS_V1, type ValleyPluginApi, type WorkspaceDetailItem, type WorkspaceDetailsContext, type WorkspaceDetailsSnapshot } from '@valley/plugin-sdk'
 import { allPlaces, readHome } from './places'
-import { clockTime, compass, placeDetails, precipitation, pressure, temperature, unitChoice, weatherCode, wind, type Forecast, type Place } from './weather'
+import { clockTime, compass, placeDetails, precipitation, pressure, temperature, unitChoice, uvIndex, weatherCode, wind, type Forecast, type Place } from './weather'
 
 /** What one open Weather page shows, published by the page for its tab. */
 export interface PageDetails { place: Place; forecast: Forecast | null; layer: string }
@@ -23,11 +23,11 @@ export function publishPageDetails(instanceId: string | undefined, details: Page
   emit()
 }
 
-const DETAIL_IDS = ['condition', 'temperature', 'feelsLike', 'highLow', 'wind', 'gusts', 'humidity', 'precipitation', 'rainChance', 'pressure', 'uv', 'sunrise', 'sunset', 'daylight', 'place', 'region', 'coordinates', 'elevation', 'timezone', 'updated', 'layer', 'source', 'mapData'] as const
+const DETAIL_IDS = ['condition', 'temperature', 'feelsLike', 'highLow', 'wind', 'gusts', 'humidity', 'precipitation', 'rainChance', 'pressure', 'uv', 'uvMax', 'sunrise', 'sunset', 'daylight', 'place', 'region', 'coordinates', 'elevation', 'timezone', 'updated', 'layer', 'source', 'mapData'] as const
 
 const LABELS: Record<(typeof DETAIL_IDS)[number], string> = {
   condition: 'Conditions', temperature: 'Temperature', feelsLike: 'Feels like', highLow: 'High / low', wind: 'Wind', gusts: 'Gusts',
-  humidity: 'Humidity', precipitation: 'Precipitation', rainChance: 'Chance of precipitation', pressure: 'Pressure', uv: 'UV index',
+  humidity: 'Humidity', precipitation: 'Precipitation', rainChance: 'Chance of precipitation', pressure: 'Pressure', uv: 'UV index', uvMax: 'Highest UV today',
   sunrise: 'Sunrise', sunset: 'Sunset', daylight: 'Daylight', place: 'Place', region: 'Region', coordinates: 'Coordinates',
   elevation: 'Elevation', timezone: 'Time zone', updated: 'Updated', layer: 'Map layer', source: 'Weather data', mapData: 'Map data'
 }
@@ -67,7 +67,8 @@ export function registerWeatherDetails(api: ValleyPluginApi, t: (key: string) =>
       if (!Number.isNaN(now.precipitation)) add('precipitation', precipitation(now.precipitation, units.precipitation))
       if (today?.precipitationProbability !== null && today?.precipitationProbability !== undefined) add('rainChance', `${today.precipitationProbability} %`)
       if (!Number.isNaN(now.pressure)) add('pressure', pressure(now.pressure, units.pressure))
-      if (today?.uvMax !== null && today?.uvMax !== undefined) add('uv', String(Math.round(today.uvMax)))
+      if (!Number.isNaN(now.uv)) add('uv', uvIndex(now.uv, t))
+      if (today?.uvMax !== null && today?.uvMax !== undefined) add('uvMax', uvIndex(today.uvMax, t))
       if (today?.sunrise) add('sunrise', clockTime(today.sunrise, format))
       if (today?.sunset) add('sunset', clockTime(today.sunset, format))
       if (today?.sunrise && today.sunset) add('daylight', daylight(today.sunrise, today.sunset))

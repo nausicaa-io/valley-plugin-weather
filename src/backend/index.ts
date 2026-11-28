@@ -9,8 +9,8 @@ const MAX_TILE_ZOOM = 18
 const GEOCODING_HOST = 'geocoding-api.open-meteo.com'
 const FORECAST_TTL = 10 * 60_000
 const PLACE_TTL = 30 * 86_400_000
-const CURRENT = 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
-const HOURLY = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m'
+const CURRENT = 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index'
+const HOURLY = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,uv_index'
 const DAILY = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,wind_speed_10m_max,uv_index_max'
 const GRID_KEYS: Record<GridSeries, string> = { temperature: 'temperature_2m', precipitation: 'precipitation', wind: 'wind_speed_10m', windDirection: 'wind_direction_10m', cloud: 'cloud_cover' }
 const GRID_VALUES = GRID_SERIES.map(series => GRID_KEYS[series]).join(',')
@@ -62,7 +62,8 @@ export function parseForecast(body: unknown, hours: number): Forecast {
     precipitation: optional(list(hourly.precipitation)[index]),
     code: number(list(hourly.weather_code)[index]),
     isDay: list(hourly.is_day)[index] === 1,
-    wind: optional(list(hourly.wind_speed_10m)[index])
+    wind: optional(list(hourly.wind_speed_10m)[index]),
+    uv: optional(list(hourly.uv_index)[index])
   })).filter(row => row.time.slice(0, 13) >= hour && !Number.isNaN(row.temperature)).slice(0, hours)
   const dayRows: DayWeather[] = list(daily.time).map(text).map((date, index) => ({
     date,
@@ -92,7 +93,8 @@ export function parseForecast(body: unknown, hours: number): Forecast {
       pressure: number(current.pressure_msl),
       wind: number(current.wind_speed_10m),
       gusts: number(current.wind_gusts_10m),
-      windDirection: number(current.wind_direction_10m)
+      windDirection: number(current.wind_direction_10m),
+      uv: number(current.uv_index)
     },
     hourly: hourRows,
     daily: dayRows

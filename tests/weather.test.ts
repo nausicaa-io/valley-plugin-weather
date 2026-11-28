@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PluginBackendApi } from '@valley/plugin-sdk'
 import { json, parseForecast, parseGrid, parsePlace, register } from '../src/backend/index'
 import { gridBounds, gridStep, layerColor, unproject, project } from '../src/layer'
-import { GRID_COLUMNS, GRID_HOURS, GRID_POINTS, GRID_ROWS, gridPositions, gridValue, reviveForecast, sliceForecast, unpackGrid, type Forecast, type GridData, beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, weatherCode, wind, WMO } from '../src/weather'
+import { GRID_COLUMNS, GRID_HOURS, GRID_POINTS, GRID_ROWS, gridPositions, gridValue, reviveForecast, sliceForecast, unpackGrid, type Forecast, type GridData, beaufort, clockTime, compass, hourLabel, parseWeatherFence, precipitation, pressure, temperature, unitChoice, uvIndex, uvLevel, weatherCode, wind, WMO } from '../src/weather'
 import examples from '../src/codeBlockExamples.json'
 import en from '../locales/en.json'
 import de from '../locales/de.json'
@@ -78,6 +78,11 @@ describe('units and formatting', () => {
     expect(weatherCode(61)).toEqual({ key: 'wmo.61', glyph: 'rain' })
     expect(weatherCode(42).key).toBe('wmo.unknown')
   })
+  it('names the WHO UV bands', () => {
+    expect([0, 2.4, 2.5, 5, 6, 7.4, 8, 10.4, 11, 14].map(uvLevel)).toEqual(['uv.low', 'uv.low', 'uv.moderate', 'uv.moderate', 'uv.high', 'uv.high', 'uv.veryHigh', 'uv.veryHigh', 'uv.extreme', 'uv.extreme'])
+    expect(uvIndex(5.6, key => key)).toBe('6 · uv.high')
+    expect(uvIndex(-0.2, key => key)).toBe('0 · uv.low')
+  })
 })
 
 describe('Open-Meteo answers', () => {
@@ -91,7 +96,8 @@ describe('Open-Meteo answers', () => {
   })
   it('drops past hours and keeps missing probabilities empty', () => {
     const forecast = parseForecast(SAMPLE, 24)
-    expect(forecast.current).toMatchObject({ time: '2026-11-25T09:15', temperature: 1.6, code: 61, isDay: true, windDirection: 16 })
+    expect(forecast.current).toMatchObject({ time: '2026-11-25T09:15', temperature: 1.6, code: 61, isDay: true, windDirection: 16, uv: 0.35 })
+    expect(forecast.hourly.map(row => row.uv)).toEqual([0.3, 0.7, null])
     expect(forecast.hourly.map(row => row.time)).toEqual(['2026-11-25T09:00', '2026-11-25T10:00', '2026-11-25T11:00'])
     expect(forecast.hourly[2].precipitationProbability).toBeNull()
     expect(parseForecast(SAMPLE, 1).hourly).toHaveLength(1)
@@ -172,6 +178,7 @@ describe('forecast transport', () => {
     expect(sent.hourly[0].apparent).toBeNull()
     const revived = reviveForecast(sent)
     expect(Number.isNaN(revived.current.humidity)).toBe(true)
+    expect(Number.isNaN(reviveForecast(JSON.parse(JSON.stringify(parseForecast({ ...SAMPLE, current: { ...SAMPLE.current, uv_index: null } }, 24)))).current.uv)).toBe(true)
     expect(Number.isNaN(revived.hourly[0].apparent)).toBe(true)
     expect(revived.current.temperature).toBe(forecast.current.temperature)
     expect(revived.daily).toEqual(forecast.daily)
