@@ -3,10 +3,15 @@ import { act, fireEvent, waitFor } from '@testing-library/react'
 import { registerWeatherSidebar } from '../src/sidebar'
 import { instancePoint, openWeatherPage, placeInstance, registerWeatherPage } from '../src/page'
 import { registerWeatherSettings } from '../src/settings'
+import { registerWeatherFooter } from '../src/footer'
+import { CALENDAR_SLOT, registerWeatherCalendarBox } from '../src/calendarBox'
+import { render } from '@testing-library/react'
+import type { PluginSlotContext } from '@valley/plugin-sdk'
+import * as React from 'react'
 import { CENTER_ZOOM, centerView, project, zoomed } from '../src/layer'
 import { niceStep } from '../src/charts'
 import { daylight, publishPageDetails, registerWeatherDetails } from '../src/details'
-import { lastSky, placeFromAddress, savedPlaces, skyKey } from '../src/weather'
+import { lastSky, placeFromAddress, savedPlaces, skyKey, weekday } from '../src/weather'
 import { forecast, gridAnswer, harness, place, settle, t } from './harness'
 
 const zurich = place('Zürich'), tokyo = place('Tokyo', 35.69, 139.69)
@@ -47,7 +52,7 @@ describe('right sidebar', () => {
     ;(h.api.ui.settings as unknown as { AddressField: unknown }).AddressField = AddressField
     registerWeatherSidebar(h.api, { t })
     const view = h.show('weather.today')
-    expect(view.container.textContent).toContain('Where is home?')
+    expect(view.container.textContent).toContain('Choose a main place')
     expect(AddressField).toHaveBeenCalled()
   })
 })
@@ -183,6 +188,9 @@ describe('details and metadata', () => {
     expect(items.mapData.text).toContain('OpenStreetMap')
     expect(items.layer.text).toBe('Wind')
     expect(items.temperature.text).toMatch(/°/)
+    // Every detail names its icon, so the footer draws it before the value; Conditions shows the current sky.
+    for (const value of Object.values(items) as { visual?: { kind: string; src: string } }[]) expect(value.visual).toMatchObject({ kind: 'icon', src: expect.stringMatching(/^data:image\/svg\+xml,%3Csvg/) })
+    expect((items.condition as { visual?: { src: string } }).visual!.src).not.toBe((items.temperature as { visual?: { src: string } }).visual!.src)
     publishPageDetails(context.instanceId, null)
     expect(details.getSnapshot(context).items).toEqual({})
     const metadata = provided.get('metadata.plugin') as { facts(): { id: string; value: string }[] }
@@ -204,6 +212,7 @@ describe('settings page', () => {
     settingsKit.SelectField = (props: (typeof selects)[number]) => { selects.push(props); return null }
     settingsKit.Section = ({ children }: { children: unknown }) => h.api.React.createElement('section', null, children as never)
     settingsKit.Row = ({ title, children }: { title: string; children?: unknown }) => h.api.React.createElement('div', null, title, children as never)
+    settingsKit.AddressField = () => null
     let shared: Record<string, string> = {}
     const patches: Record<string, string>[] = []
     ;(h.api as unknown as { sharedState: { patchUnits: (patch: Record<string, string>) => Promise<boolean> } }).sharedState = { patchUnits: async patch => { patches.push(patch); shared = { ...shared, ...patch }; return true } }
@@ -211,7 +220,7 @@ describe('settings page', () => {
     registerWeatherSettings(h.api, { t })
     const view = h.show('weather.settings')
     const select = (label: string) => selects.filter(props => props.ariaLabel === label).at(-1)!
-    expect(view.container.textContent).not.toContain('Home place')
+    expect(view.container.textContent).toContain('Place')
     expect(view.container.textContent).not.toContain('Places')
     expect(select('Unit system').value).toBe('metric')
     expect(select('Temperature').options.map(option => option.label)).toEqual(['°C', '°F', 'K'])
@@ -225,6 +234,135 @@ describe('settings page', () => {
     expect(select('Unit system').options.map(option => option.value)).toEqual(['metric', 'imperial', 'custom'])
     await settle()
     void forecast
+  })
+})
+
+describe('main place setting', () => {
+  it('chooses the main place from the saved places in a dropdown, and None clears it', async () => {
+    const h = harness({ places: [tokyo, zurich] })
+    const selects: { ariaLabel: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }[] = []
+    const settingsKit = h.api.ui.settings as unknown as Record<string, unknown>
+    const AddressField = vi.fn(() => null)
+    settingsKit.AddressField = AddressField
+    settingsKit.SelectField = (props: (typeof selects)[number]) => { selects.push(props); return null }
+    settingsKit.Section = ({ title, children }: { title: string; children: unknown }) => h.api.React.createElement('section', null, title, children as never)
+    settingsKit.Row = ({ title, children }: { title: string; children?: unknown }) => h.api.React.createElement('div', null, title, children as never)
+    ;(h.api as unknown as { sharedState: unknown }).sharedState = { patchUnits: async () => true }
+    registerWeatherSettings(h.api, { t })
+    const view = h.show('weather.settings')
+    const main = () => selects.filter(props => props.ariaLabel === 'Main place').at(-1)!
+    expect(view.container.textContent).toContain('Main place')
+    expect(AddressField).not.toHaveBeenCalled()
+    expect(main().value).toBe('')
+    expect(main().options.map(option => option.label)).toEqual(['None', 'Tokyo', 'Zürich'])
+    await act(async () => main().onChange(main().options[2].value))
+    expect(h.settings.home).toEqual(zurich)
+    expect(main().value).toBe(main().options[2].value)
+    await act(async () => main().onChange(''))
+    expect(h.settings.home).toBeNull()
+  })
+})
+
+describe('footer chip', () => {
+  it('shows the main place sky and temperature, names the place on hover and opens its page', async () => {
+    const h = harness({ home: zurich, places: [zurich] })
+    registerWeatherFooter(h.api, { t })
+    const view = h.show('weather.footer')
+    await waitFor(() => expect(view.container.querySelector('.weather-footer span')!.textContent).toMatch(/°$/))
+    const chip = view.container.querySelector('.weather-footer')!
+    expect(chip.querySelector('svg.weather-svg')).not.toBeNull()
+    expect(chip.getAttribute('title')).toMatch(/^Zürich · Switzerland · /)
+    expect(h.calls.filter(([name]) => name === 'forecast')).toHaveLength(1)
+    fireEvent.click(chip)
+    expect(h.openMainTab).toHaveBeenCalledWith({ instanceId: 'place:47.3700,8.5500', title: 'Zürich', newTab: false })
+  })
+  it('shows a muted placeholder without a main place and opens the settings on click', async () => {
+    const h = harness({})
+    const openOwnSettings = vi.fn()
+    h.api.workspace.openOwnSettings = openOwnSettings as never
+    registerWeatherFooter(h.api, { t })
+    const view = h.show('weather.footer')
+    const chip = view.container.querySelector('.weather-footer.is-empty')!
+    expect(chip.textContent).toBe('–°')
+    expect(chip.getAttribute('title')).toBe('No main place – choose one in Settings → Weather')
+    fireEvent.click(chip)
+    expect(openOwnSettings).toHaveBeenCalled()
+    await settle()
+    expect(h.calls).toEqual([])
+  })
+})
+
+describe('Calendar right-sidebar box', () => {
+  function provideBox(h: ReturnType<typeof harness>): { render: (context: PluginSlotContext) => unknown } {
+    const registered: [string, (props: { context: PluginSlotContext }) => unknown, unknown][] = []
+    ;(h.api.ui as unknown as { registerSlotView: unknown }).registerSlotView = (slot: string, component: (props: { context: PluginSlotContext }) => unknown, options: unknown) => { registered.push([slot, component, options]); return () => {} }
+    registerWeatherCalendarBox(h.api, { t })
+    expect(registered).toHaveLength(1)
+    expect(registered[0][0]).toBe(CALENDAR_SLOT)
+    expect(registered[0][2]).toEqual({ id: 'weather.calendarBox' })
+    expect(CALENDAR_SLOT).toBe('calendar.rightSidebar.monthAgenda')
+    const Component = registered[0][1]
+    return { render: context => React.createElement(Component as never, { context }) }
+  }
+  const on = (date: string) => ({ slot: CALENDAR_SLOT, owner: 'calendar', data: { date } })
+  const today = forecast.daily[0], later = forecast.daily[forecast.daily.length - 1]
+
+  it('shows today\'s current sky and temperature with the day\'s high, low and rain, credits Open-Meteo and opens the page', async () => {
+    const h = harness({ home: zurich, places: [zurich] })
+    const box = provideBox(h)
+    const view = render(box.render(on(today.date)) as never)
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toMatch(/°$/))
+    const button = view.container.querySelector('.weather-calendar-box')!
+    expect(button.querySelector('svg.weather-svg')).not.toBeNull()
+    expect(view.container.querySelector('.weather-calendar-name b')!.textContent).toBe('Zürich')
+    expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toBe(`${Math.round(forecast.current.temperature)}°`)
+    expect(view.container.querySelector('.weather-calendar-temp span')!.textContent).toBe(`${Math.round(today.max)}° / ${Math.round(today.min)}°`)
+    const rain = view.container.querySelector('.weather-calendar-rain')!
+    if (typeof today.precipitationProbability === 'number') expect(rain.textContent).toContain(`${today.precipitationProbability} %`)
+    if (!Number.isNaN(today.precipitation)) expect(rain.textContent).toContain('mm')
+    expect(button.getAttribute('title')).toMatch(/^Zürich · .* · Weather data by Open-Meteo\.com$/)
+    expect(h.calls.filter(([name]) => name === 'forecast')).toHaveLength(1)
+    fireEvent.click(button)
+    expect(h.openMainTab).toHaveBeenCalledWith({ instanceId: 'place:47.3700,8.5500', title: 'Zürich', newTab: false })
+  })
+  it('follows the selected day: a later day shows that day\'s forecast, and a new selection redraws the box', async () => {
+    const h = harness({ home: zurich, places: [zurich] })
+    const box = provideBox(h)
+    const view = render(box.render(on(today.date)) as never)
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-temp')).not.toBeNull())
+    expect(later).not.toBe(today)
+    view.rerender(box.render(on(later.date)) as never)
+    expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toBe(`${Math.round(later.max)}°`)
+    expect(view.container.querySelector('.weather-calendar-temp span')!.textContent).toBe(`${Math.round(later.max)}° / ${Math.round(later.min)}°`)
+    if (typeof later.precipitationProbability === 'number') expect(view.container.querySelector('.weather-calendar-rain')!.textContent).toContain(`${later.precipitationProbability} %`)
+    expect(view.container.querySelector('.weather-calendar-box')!.getAttribute('title')).toContain(weekday(later.date, 'en'))
+    expect(h.calls.filter(([name]) => name === 'forecast')).toHaveLength(1)
+  })
+  it('draws nothing for a day without a forecast, without a main place and before the forecast arrives', async () => {
+    const h = harness({ home: zurich, places: [zurich] })
+    const box = provideBox(h)
+    const past = render(box.render(on('2001-01-01')) as never)
+    expect(past.container.querySelector('.weather-calendar-box')).toBeNull()
+    await settle()
+    expect(past.container.querySelector('.weather-calendar-box')).toBeNull()
+    expect(past.container.textContent).toBe('')
+    const beyond = render(box.render(on('2099-12-31')) as never)
+    await settle()
+    expect(beyond.container.textContent).toBe('')
+    const none = harness({})
+    const empty = render(provideBox(none).render(on(today.date)) as never)
+    await settle()
+    expect(empty.container.textContent).toBe('')
+    expect(none.calls).toEqual([])
+  })
+  it('leaves out rain Open-Meteo did not send', async () => {
+    const dry = { ...forecast, daily: forecast.daily.map(day => ({ ...day, precipitationProbability: null, precipitation: null })) }
+    const h = harness({ home: zurich, places: [zurich] }, name => name === 'weather.grid' ? { times: [], values: new Uint8Array(0) } : dry)
+    const box = provideBox(h)
+    const view = render(box.render(on(today.date)) as never)
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toMatch(/°$/))
+    expect(view.container.querySelector('.weather-calendar-rain')).toBeNull()
+    expect(view.container.querySelector('.weather-calendar-box')!.getAttribute('title')).not.toContain('precipitation')
   })
 })
 

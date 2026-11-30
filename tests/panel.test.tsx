@@ -14,7 +14,8 @@ function mount(settings: Record<string, unknown>, answers?: Parameters<typeof ha
 
 describe('weather sidebar panel', () => {
   it('joins the left sidebar, the right sidebar and the main workspace', () => {
-    expect(config.uiSlots).toEqual({ left_sidebar: 'weather.panel', right_sidebar: 'weather.today', main_workspace: 'weather.page' })
+    expect(config.uiSlots).toEqual({ left_sidebar: 'weather.panel', right_sidebar: 'weather.today', main_workspace: 'weather.page', footer: 'weather.footer' })
+    expect(config.slotDefaults.footer).toEqual({ side: 'right', order: 75 })
     expect(config.settingsView).toBe('weather.settings')
     expect(config.provides.map(item => item.id)).toEqual(['workspace.surface', 'workspace.details', 'metadata.plugin'])
     expect(config.permissions.addressSearch).toBe(true)
@@ -123,7 +124,7 @@ describe('weather sidebar panel', () => {
   })
   it('says how to add places while there are none', () => {
     const { view } = mount({})
-    expect(view.container.textContent).toContain('the first one becomes your home place')
+    expect(view.container.textContent).toContain('the first one becomes your main place')
     expect(view.container.querySelector('.panel-header .weather-add')).toBeNull()
   })
   it('opens the page, sets home, moves and removes a place from its menu', async () => {
@@ -133,6 +134,10 @@ describe('weather sidebar panel', () => {
     menu.mockResolvedValueOnce('page')
     fireEvent.contextMenu(rows()[1])
     await waitFor(() => expect(openMainTab).toHaveBeenCalledWith({ instanceId: 'place:46.9500,7.4500', title: 'Bern', newTab: false }))
+    // Every row has its icon; Open Weather page uses the host's open-page glyph (`--icon-open-in-new`).
+    const items = menu.mock.calls[0][0] as { id?: string; icon?: { props: { style?: { mask?: string } } } }[]
+    expect(items.filter(item => item.id).every(item => item.icon)).toBe(true)
+    expect(items[0].icon!.props.style!.mask).toContain('--icon-open-in-new')
     menu.mockResolvedValueOnce('up')
     fireEvent.contextMenu(rows()[2])
     await waitFor(() => expect(settings.places).toEqual([zurich, tokyo, bern]))

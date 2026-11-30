@@ -22,6 +22,10 @@ describe('weather code block', () => {
     expect(parseWeatherFence('name: Summit\nlatitude: 45.9763\nlongitude: 7.6586\nview: current\nunits: Imperial')).toEqual({
       kind: 'weather', target: { kind: 'point', latitude: 45.9763, longitude: 7.6586 }, name: 'Summit', view: 'current', days: 7, hours: 24, system: 'imperial'
     })
+    expect(parseWeatherFence('location: Bergen\nview: rain')).toMatchObject({ view: 'rain', hours: 12 })
+    expect(parseWeatherFence('location: Bern\nview: map')).toMatchObject({ view: 'map', layer: 'temperature' })
+    expect(parseWeatherFence('location: Bern\nview: map\nlayer: None')).toMatchObject({ view: 'map', layer: null })
+    expect(parseWeatherFence('location: Bern\nview: map\nlayer: radar')).toEqual({ kind: 'error', key: 'fence.badLayer', value: 'radar' })
     expect(parseWeatherFence('city: Tokyo\nview: hourly\nhours: 12\ndays: 16')).toMatchObject({ target: { kind: 'place', query: 'Tokyo' }, view: 'hourly', hours: 12, days: 16 })
   })
   it('refuses malformed blocks with the offending value', () => {

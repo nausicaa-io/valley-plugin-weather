@@ -8,7 +8,8 @@
   "uiSlots": {
     "left_sidebar": "weather.panel",
     "right_sidebar": "weather.today",
-    "main_workspace": "weather.page"
+    "main_workspace": "weather.page",
+    "footer": "weather.footer"
   },
   "slotDefaults": {
     "left_sidebar": {
@@ -16,6 +17,10 @@
     },
     "right_sidebar": {
       "order": 90
+    },
+    "footer": {
+      "side": "right",
+      "order": 75
     }
   },
   "keepTabIcon": true,
@@ -41,12 +46,12 @@
     "fields": [
       {
         "key": "home",
-        "label": "Home place",
+        "label": "Main place",
         "labelKey": "settings.home.title",
         "type": "custom",
         "settingsVisible": false,
         "default": null,
-        "description": "The place the right sidebar opens with, and the place of a weather code block that names none.",
+        "description": "The place the footer chip and the right sidebar show, and the place of a weather code block that names none.",
         "descriptionKey": "settings.home.description",
         "schema": {
           "type": "union",

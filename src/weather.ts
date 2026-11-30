@@ -3,7 +3,7 @@ import { parseFenceParams } from '@valley/plugin-sdk/fenceParams'
 export const MAX_DAYS = 16
 export const MAX_HOURS = 48
 
-type WeatherView = 'forecast' | 'current' | 'hourly' | 'daily'
+type WeatherView = 'forecast' | 'current' | 'hourly' | 'daily' | 'chip' | 'mini' | 'week' | 'rain' | 'sun' | 'wind' | 'uv' | 'map'
 
 export type WeatherTarget =
   | { kind: 'place'; query: string }
@@ -11,7 +11,7 @@ export type WeatherTarget =
   | { kind: 'saved'; place: Place }
 
 export type WeatherFence =
-  | { kind: 'weather'; target: WeatherTarget | null; name: string; view: WeatherView; days: number; hours: number; system: 'metric' | 'imperial' | null }
+  | { kind: 'weather'; target: WeatherTarget | null; name: string; view: WeatherView; days: number; hours: number; system: 'metric' | 'imperial' | null; layer?: FenceLayer | null }
   | { kind: 'error'; key: string; value?: string }
 
 export interface Place { name: string; region: string; country: string; latitude: number; longitude: number }
@@ -126,7 +126,10 @@ export function reviveForecast(raw: Forecast): Forecast {
   }
 }
 
-const VIEWS: readonly WeatherView[] = ['forecast', 'current', 'hourly', 'daily']
+const VIEWS: readonly WeatherView[] = ['forecast', 'current', 'hourly', 'daily', 'chip', 'mini', 'week', 'rain', 'sun', 'wind', 'uv', 'map']
+/** The map block's weather layers (as in `src/layer.ts`), or none for the plain map. */
+const FENCE_LAYERS = ['temperature', 'precipitation', 'wind', 'cloud'] as const
+export type FenceLayer = (typeof FENCE_LAYERS)[number]
 
 function count(raw: string | undefined, fallback: number, maximum: number): number | null {
   if (raw === undefined || !raw.trim()) return fallback
@@ -152,10 +155,13 @@ export function parseWeatherFence(code: string): WeatherFence {
   const view = (rawView || 'forecast') as WeatherView
   const days = count(params.values.days, 7, MAX_DAYS)
   if (days === null) return { kind: 'error', key: 'fence.badDays', value: value('days') }
-  const hours = count(params.values.hours, 24, MAX_HOURS)
+  const hours = count(params.values.hours, view === 'rain' ? 12 : 24, MAX_HOURS)
   if (hours === null) return { kind: 'error', key: 'fence.badHours', value: value('hours') }
   const rawUnits = value('units').toLowerCase()
   if (rawUnits && rawUnits !== 'metric' && rawUnits !== 'imperial') return { kind: 'error', key: 'fence.badUnits', value: value('units') }
+  const rawLayer = value('layer').toLowerCase()
+  if (rawLayer && rawLayer !== 'none' && !FENCE_LAYERS.includes(rawLayer as FenceLayer)) return { kind: 'error', key: 'fence.badLayer', value: value('layer') }
+  const layer = rawLayer === 'none' ? null : (rawLayer || 'temperature') as FenceLayer
   const lat = value('latitude') || value('lat'), lon = value('longitude') || value('lon')
   let target: WeatherTarget | null = null
   if (lat || lon) {
@@ -167,7 +173,7 @@ export function parseWeatherFence(code: string): WeatherFence {
     if (query.length > 100) return { kind: 'error', key: 'fence.badLocation', value: `${query.slice(0, 40)}…` }
     if (query) target = { kind: 'place', query }
   }
-  return { kind: 'weather', target, name: value('name') || value('title'), view, days, hours, system: rawUnits ? rawUnits as 'metric' | 'imperial' : null }
+  return { kind: 'weather', target, name: value('name') || value('title'), view, days, hours, system: rawUnits ? rawUnits as 'metric' | 'imperial' : null, ...(view === 'map' ? { layer } : {}) }
 }
 
 /** The WHO UV index band of a value (rounded first), as a catalog key: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11+ extreme. */

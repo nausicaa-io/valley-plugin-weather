@@ -9,7 +9,7 @@
  */
 import type { AddressSearchResponse, AddressSuggestion, AddressValue, ValleyPluginApi } from '@valley/plugin-sdk'
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
-import { CLOSE, HOME, OPEN, PLUS, SEARCH } from './icons'
+import { ARROW_DOWN, ARROW_UP, CLOSE, COPY, HOME, PLUS, SEARCH, TRASH } from './icons'
 import { instancePoint, openWeatherPage } from './page'
 import { addPlace, allPlaces, readHome, readPlaces, removePlace, resolvePlace, savePlaces, setHome } from './places'
 import { placeDetails, samePlace, temperature, unitChoice, weatherCode, type Place } from './weather'
@@ -226,14 +226,15 @@ export function createPlaceList(api: ValleyPluginApi, context: WeatherFenceConte
       const index = saved.findIndex(other => samePlace(other, place))
       const isHome = Boolean(home && samePlace(home, place))
       const choice = await api.ui.openMenu([
-        { id: 'page', label: t('menu.openPage'), icon: h(Icon, { shapes: OPEN, size: 14 }) },
+        // The host's own open-page glyph, the one on the sidebar headers' open button (`--icon-open-in-new`).
+        { id: 'page', label: t('menu.openPage'), icon: h('svg', { className: 'weather-svg', width: 14, height: 14, viewBox: '0 0 24 24', 'aria-hidden': true, style: { mask: 'var(--icon-open-in-new) center / contain no-repeat', WebkitMask: 'var(--icon-open-in-new) center / contain no-repeat' } }, h('rect', { width: 24, height: 24, fill: 'currentColor' })) },
         { id: 'home', label: t('menu.setHome'), icon: h(Icon, { shapes: HOME, size: 14 }), enabled: !isHome },
         { type: 'separator' },
-        { id: 'up', label: t('menu.moveUp'), enabled: index > 0 },
-        { id: 'down', label: t('menu.moveDown'), enabled: index >= 0 && index < saved.length - 1 },
-        { id: 'copy', label: t('menu.copy') },
+        { id: 'up', label: t('menu.moveUp'), icon: h(Icon, { shapes: ARROW_UP, size: 14 }), enabled: index > 0 },
+        { id: 'down', label: t('menu.moveDown'), icon: h(Icon, { shapes: ARROW_DOWN, size: 14 }), enabled: index >= 0 && index < saved.length - 1 },
+        { id: 'copy', label: t('menu.copy'), icon: h(Icon, { shapes: COPY, size: 14 }) },
         { type: 'separator' },
-        { id: 'remove', label: t('menu.remove'), danger: true }
+        { id: 'remove', label: t('menu.remove'), icon: h(Icon, { shapes: TRASH, size: 14 }), danger: true }
       ], { x: event.clientX, y: event.clientY })
       if (choice === 'page') return openWeatherPage(api, place, false)
       if (choice === 'home') { if (index < 0) await addPlace(api, place); return setHome(api, place) }

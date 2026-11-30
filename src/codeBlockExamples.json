@@ -35,6 +35,54 @@
       "label": "Imperial units",
       "labelKey": "markdown.examples.imperial",
       "code": "location: New York\nunits: imperial\ndays: 5"
+    },
+    {
+      "id": "chip",
+      "label": "Chip in the text",
+      "labelKey": "markdown.examples.chip",
+      "code": "location: Zürich\nview: chip"
+    },
+    {
+      "id": "mini",
+      "label": "Mini",
+      "labelKey": "markdown.examples.mini",
+      "code": "location: Lisbon\nview: mini"
+    },
+    {
+      "id": "week",
+      "label": "Week strip",
+      "labelKey": "markdown.examples.week",
+      "code": "location: Vancouver\nview: week"
+    },
+    {
+      "id": "rain",
+      "label": "Rain next hours",
+      "labelKey": "markdown.examples.rain",
+      "code": "location: Bergen\nview: rain"
+    },
+    {
+      "id": "sun",
+      "label": "Sun",
+      "labelKey": "markdown.examples.sun",
+      "code": "location: Cape Town\nview: sun"
+    },
+    {
+      "id": "wind",
+      "label": "Wind",
+      "labelKey": "markdown.examples.wind",
+      "code": "location: Wellington\nview: wind"
+    },
+    {
+      "id": "uv",
+      "label": "UV index",
+      "labelKey": "markdown.examples.uv",
+      "code": "location: Sydney\nview: uv"
+    },
+    {
+      "id": "map",
+      "label": "Weather map",
+      "labelKey": "markdown.examples.map",
+      "code": "location: Bern\nview: map\nlayer: precipitation"
     }
   ]
 }

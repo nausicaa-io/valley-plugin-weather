@@ -46,8 +46,20 @@ export const DROP: Shape[] = [{ tag: 'path', d: 'M12 3.5s-5.5 6.2-5.5 10a5.5 5.5
 export const SUNRISE: Shape[] = [{ tag: 'path', d: 'M17 18a5 5 0 0 0-10 0M12 2v7M8.5 5.5L12 2l3.5 3.5M3 22h18M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42' }]
 export const SUNSET: Shape[] = [{ tag: 'path', d: 'M17 18a5 5 0 0 0-10 0M12 9V2M8.5 5.5L12 9l3.5-3.5M3 22h18M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42' }]
 export const HOME: Shape[] = [{ tag: 'path', d: 'M4 11l8-7 8 7M6 9.5V20h4.5v-5.5h3V20H18V9.5' }]
-/** A page with an arrow out of it: open the Weather page. */
-export const OPEN: Shape[] = [{ tag: 'path', d: 'M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5' }]
+export const THERMOMETER: Shape[] = [{ tag: 'path', d: 'M14 14.76V4.5a2 2 0 0 0-4 0v10.26a4 4 0 1 0 4 0zM12 17.5v-6' }]
+export const WIND: Shape[] = [{ tag: 'path', d: 'M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7' }]
+export const UMBRELLA: Shape[] = [{ tag: 'path', d: 'M12 3a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9zM12 12v7a2 2 0 0 0 4 0M12 2v1' }]
+export const GAUGE: Shape[] = [{ tag: 'path', d: 'M4.5 18a9 9 0 1 1 15 0M12 14l4-5' }, { tag: 'circle', cx: 12, cy: 14, r: 1.2, dot: true }]
+export const MOUNTAIN: Shape[] = [{ tag: 'path', d: 'M3 20l6.5-11 4 6.5 2.5-4L21 20z' }]
+export const CLOCK: Shape[] = [{ tag: 'circle', cx: 12, cy: 12, r: 9 }, { tag: 'path', d: 'M12 7v5l3 2' }]
+export const REFRESH: Shape[] = [{ tag: 'path', d: 'M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4' }]
+export const LAYERS: Shape[] = [{ tag: 'path', d: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5' }]
+export const MAP: Shape[] = [{ tag: 'path', d: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20' }]
+export const GLOBE: Shape[] = [{ tag: 'circle', cx: 12, cy: 12, r: 9 }, { tag: 'path', d: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' }]
+export const ARROW_UP: Shape[] =[{ tag: 'path', d: 'M12 19V5M6 11l6-6 6 6' }]
+export const ARROW_DOWN: Shape[] = [{ tag: 'path', d: 'M12 5v14M6 13l6 6 6-6' }]
+export const COPY: Shape[] = [{ tag: 'path', d: 'M9 9h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1' }]
+export const TRASH: Shape[] = [{ tag: 'path', d: 'M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2l1-12M9 7V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V7' }]
 export const PLUS: Shape[] = [{ tag: 'path', d: 'M12 5v14M5 12h14' }]
 export const MINUS: Shape[] = [{ tag: 'path', d: 'M5 12h14' }]
 export const TARGET: Shape[] = [{ tag: 'circle', cx: 12, cy: 12, r: 7 }, { tag: 'circle', cx: 12, cy: 12, r: 2.5 }, { tag: 'path', d: 'M12 2v3M12 19v3M2 12h3M19 12h3' }]
@@ -58,11 +70,13 @@ export const PLAY: Shape[] = [{ tag: 'path', d: 'M8 5.5v13l10.5-6.5z' }]
 export const PAUSE: Shape[] = [{ tag: 'path', d: 'M9 5.5v13M15 5.5v13' }]
 
 /**
- * A glyph as a `data:` SVG for a workspace tab icon. The host paints every shape in the icon colour
+ * A glyph as a `data:` SVG for a workspace tab icon or a footer detail. The host paints every shape in the icon colour
  * and has no background fill, so a masked cloud is drawn as an outline there.
  */
-export function glyphIconSrc(glyph: Glyph, isDay: boolean): string {
-  const shapes = glyphShapes(glyph, isDay).map(shape => {
+export const glyphIconSrc = (glyph: Glyph, isDay: boolean): string => shapesIconSrc(glyphShapes(glyph, isDay))
+
+export function shapesIconSrc(list: Shape[]): string {
+  const shapes = list.map(shape => {
     const attrs = shape.tag === 'path' ? `d="${shape.d}"` : `cx="${shape.cx}" cy="${shape.cy}" r="${shape.r}"`
     return `<${shape.tag} ${attrs}${shape.transform ? ` transform="${shape.transform}"` : ''}${shape.dot ? ' fill="currentColor"' : ''}/>`
   }).join('')

@@ -3,9 +3,11 @@
  * - the footer details and the Properties Info of a Weather page (`WORKSPACE_DETAILS_V1`): the place,
  *   its coordinates, elevation and time zone, the current values, the sun, the map layer and the sources;
  * - Settings → Metadata (`PLUGIN_METADATA_V1`): the data sources, the saved places, the home place and the units.
- * Only what Open-Meteo answered is shown; a value it lacks is left out.
+ * Only what Open-Meteo answered is shown; a value it lacks is left out. Every detail carries its icon (30 Nov), drawn by
+ * the footer before the value so the value says what it is; Conditions shows the current sky.
  */
-import { PLUGIN_METADATA_V1, WORKSPACE_DETAILS_V1, type ValleyPluginApi, type WorkspaceDetailItem, type WorkspaceDetailsContext, type WorkspaceDetailsSnapshot } from '@valley/plugin-sdk'
+import { PLUGIN_METADATA_V1, WORKSPACE_DETAILS_V1, type UiVisual, type ValleyPluginApi, type WorkspaceDetailItem, type WorkspaceDetailsContext, type WorkspaceDetailsSnapshot } from '@valley/plugin-sdk'
+import { CLOCK, DROP, GAUGE, GLOBE, LAYERS, MAP, MOUNTAIN, PIN, REFRESH, SUNRISE, SUNSET, TARGET, THERMOMETER, UMBRELLA, WIND, glyphIconSrc, glyphShapes, shapesIconSrc, type Shape } from './icons'
 import { allPlaces, readHome } from './places'
 import { clockTime, compass, placeDetails, precipitation, pressure, temperature, unitChoice, uvIndex, weatherCode, wind, type Forecast, type Place } from './weather'
 
@@ -32,6 +34,16 @@ const LABELS: Record<(typeof DETAIL_IDS)[number], string> = {
   elevation: 'Elevation', timezone: 'Time zone', updated: 'Updated', layer: 'Map layer', source: 'Weather data', mapData: 'Map data'
 }
 
+const SUN = glyphShapes('clear', true)
+const ICONS: Record<(typeof DETAIL_IDS)[number], Shape[]> = {
+  condition: glyphShapes('cloudy', true), temperature: THERMOMETER, feelsLike: THERMOMETER, highLow: THERMOMETER, wind: WIND, gusts: WIND,
+  humidity: DROP, precipitation: glyphShapes('rain', true), rainChance: UMBRELLA, pressure: GAUGE, uv: SUN, uvMax: SUN,
+  sunrise: SUNRISE, sunset: SUNSET, daylight: SUN, place: PIN, region: GLOBE, coordinates: TARGET,
+  elevation: MOUNTAIN, timezone: CLOCK, updated: REFRESH, layer: LAYERS, source: glyphShapes('partly', true), mapData: MAP
+}
+const icon = (src: string): UiVisual => ({ kind: 'icon', src }) as UiVisual
+const VISUALS = Object.fromEntries(DETAIL_IDS.map(id => [id, icon(shapesIconSrc(ICONS[id]))])) as Record<string, UiVisual>
+
 /** Hours and minutes between two local times of one day ("9 h 12 min"). */
 export function daylight(sunrise: string, sunset: string): string {
   const minutes = (time: string) => { const match = /T(\d{2}):(\d{2})/.exec(time); return match ? Number(match[1]) * 60 + Number(match[2]) : Number.NaN }
@@ -45,7 +57,7 @@ export function registerWeatherDetails(api: ValleyPluginApi, t: (key: string) =>
     const page = pages.get(context?.instanceId ?? '') ?? (pages.size === 1 ? [...pages.values()][0] : undefined)
     if (!page) return { items: {} }
     const values: WorkspaceDetailsSnapshot['items'] = {}
-    const add = (id: string, text: string | null | undefined) => { if (text) values[id] = { text } }
+    const add = (id: string, text: string | null | undefined) => { if (text) values[id] = { text, visual: VISUALS[id] } }
     const units = unitChoice(null, api.settings.core.get('units'))
     const format = api.settings.core.get('timeFormat') === '12h' ? '12h' as const : '24h' as const
     const { place, forecast } = page
@@ -58,6 +70,7 @@ export function registerWeatherDetails(api: ValleyPluginApi, t: (key: string) =>
     if (forecast) {
       const now = forecast.current, today = forecast.daily[0]
       add('condition', t(weatherCode(now.code).key))
+      values.condition = { ...values.condition, visual: icon(glyphIconSrc(weatherCode(now.code).glyph, now.isDay)) }
       add('temperature', temperature(now.temperature, units.temperature))
       if (!Number.isNaN(now.apparent)) add('feelsLike', temperature(now.apparent, units.temperature))
       if (today) add('highLow', `${temperature(today.max, units.temperature)} / ${temperature(today.min, units.temperature)}`)
@@ -100,7 +113,7 @@ export function registerWeatherDetails(api: ValleyPluginApi, t: (key: string) =>
         { id: 'weather.search', labelKey: 'metadata.search', label: 'Address search', value: 'Valley address search, © OpenStreetMap contributors' },
         { id: 'weather.tiles', labelKey: 'metadata.tiles', label: 'Map tiles', value: 'tile.openstreetmap.org' },
         { id: 'weather.places', labelKey: 'metadata.places', label: 'Saved places', value: String(allPlaces(api).length) },
-        ...(home ? [{ id: 'weather.home', labelKey: 'metadata.home', label: 'Home place', value: home.name }] : []),
+        ...(home ? [{ id: 'weather.home', labelKey: 'metadata.home', label: 'Main place', value: home.name }] : []),
         { id: 'weather.units', labelKey: 'metadata.units', label: 'Units', value: t(metric ? 'metadata.metric' : 'metadata.imperial') }
       ]
     }
