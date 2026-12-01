@@ -20,6 +20,7 @@ import { DROP, glyphShapes, MINUS, PAUSE, PIN, PLAY, PLUS, SUNRISE, SUNSET, TARG
 import { createWeatherMap } from './map'
 import { daylight } from './details'
 import { forecastStore } from './forecasts'
+import { geocodePlace } from './places'
 import {
   uvIndex, clockTime, compass, hourLabel, parseWeatherFence, savedPlace, precipitation, pressure, sliceForecast, temperature, temperatureSymbol, unitChoice, weatherCode, weekday, wind,
   type DayWeather, type Forecast, type HourWeather, type Place, type UnitChoice, type WeatherFence, type WeatherTarget
@@ -181,7 +182,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
         const point = pointOf(target)
         if (point) return loaded(await forecasts.load(point))
         if (target.kind !== 'place') throw new Error('fence.noPlace')
-        const place = await api.backend.call<Place | null>('geocode', { query: target.query, language })
+        const place = await geocodePlace(api, target.query, language)
         if (!place) throw new Error('fence.noPlace')
         return { ...loaded(await forecasts.load(place)), place }
       }

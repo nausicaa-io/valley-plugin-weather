@@ -49,6 +49,18 @@ describe('weather fence view', () => {
     expect(host.querySelectorAll('.weather-fence-day')).toHaveLength(2)
     expect(host.querySelector('a')!.getAttribute('href')).toBe('https://open-meteo.com/')
   })
+  it('geocodes a typed place once for every block that names it, and not again on a refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const view = mount(name => name === 'geocode' ? zurich : forecast)
+      const first = view.show('location: Zürich\ndays: 2')
+      const second = view.show('location: zürich \nview: current')
+      await waitFor(() => expect(first.textContent).toContain('Slight rain'))
+      await waitFor(() => expect(second.textContent).toContain('Slight rain'))
+      await act(async () => { vi.advanceTimersByTime(16 * 60_000) })
+      expect(view.calls.filter(call => call[0] === 'geocode')).toEqual([['geocode', { query: 'Zürich', language: 'en' }]])
+    } finally { vi.useRealTimers() }
+  })
   it("shows only the days and hours it names, cut from the place's full forecast", async () => {
     const view = mount(() => forecast)
     const host = view.show('latitude: 47.37\nlongitude: 8.55\ndays: 1\nhours: 2')

@@ -36,6 +36,26 @@ export async function removePlace(api: ValleyPluginApi, place: Place): Promise<v
   if (home && samePlace(home, place)) await setHome(api, null)
 }
 
+const LOOKUP_MS = 86_400_000
+const MAX_LOOKUPS = 100
+/**
+ * Open-Meteo's geocoding answer for a typed name, shared by every view: one backend call per name and language, deduplicated
+ * while it runs and kept a day (the backend keeps it longer), the least recently used name dropped beyond a hundred; a
+ * failed call is not kept.
+ */
+export function geocodePlace(api: ValleyPluginApi, query: string, language: string): Promise<Place | null> {
+  const lookups = api.runtime.getOrCreate('weather.geocode', () => new Map<string, { at: number; value: Promise<Place | null> }>())
+  const key = `${language.slice(0, 2).toLowerCase()}:${query.trim().toLowerCase()}`
+  const hit = lookups.get(key)
+  lookups.delete(key)
+  if (hit && Date.now() - hit.at < LOOKUP_MS) { lookups.set(key, hit); return hit.value }
+  const entry = { at: Date.now(), value: api.backend.call<Place | null>('geocode', { query, language }) }
+  entry.value.catch(() => { if (lookups.get(key) === entry) lookups.delete(key) })
+  lookups.set(key, entry)
+  while (lookups.size > MAX_LOOKUPS) lookups.delete(lookups.keys().next().value!)
+  return entry.value
+}
+
 /** A typed or picked address as a weather place; typed text goes through Open-Meteo's geocoding. */
 export async function resolvePlace(api: ValleyPluginApi, value: AddressValue | null): Promise<Place | null> {
   if (!value) return null
@@ -43,7 +63,7 @@ export async function resolvePlace(api: ValleyPluginApi, value: AddressValue | n
   if (picked) return picked
   const query = value.text.trim()
   if (!query) return null
-  const found = await api.backend.call<Place | null>('geocode', { query: query.slice(0, 100), language: api.ui.language() })
+  const found = await geocodePlace(api, query.slice(0, 100), api.ui.language())
   if (!found) throw new Error('fence.noPlace')
   // The spelling typed stays when it names the same place ("Zürich", not the geocoder's "Zurich").
   const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
