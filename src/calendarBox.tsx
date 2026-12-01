@@ -9,10 +9,9 @@
  */
 import type { PluginSlotContext, ValleyPluginApi } from '@valley/plugin-sdk'
 import { createWeatherViews, type WeatherFenceContext } from './fence'
-import { forecastStore } from './forecasts'
 import { DROP, SNOWFLAKE, UMBRELLA, glyphShapes } from './icons'
 import { openWeatherPage } from './page'
-import { precipitation, temperature, unitChoice, weatherCode, weekday, type Forecast } from './weather'
+import { precipitation, temperature, unitChoice, weatherCode, weekday } from './weather'
 
 export const CALENDAR_SLOT = 'calendar.rightSidebar.monthAgenda'
 
@@ -46,7 +45,6 @@ export const CALENDAR_BOX_CSS = `
 @media (prefers-reduced-motion: reduce) { .weather-calendar-box { transition: none; } }
 `
 
-const REFRESH_MS = 10 * 60_000
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 const known = (value: number | null | undefined): value is number => typeof value === 'number' && !Number.isNaN(value)
 const snows = (code: number | null | undefined): boolean => known(code) && /^snow/.test(weatherCode(code).glyph)
@@ -56,28 +54,12 @@ export function registerWeatherCalendarBox(api: ValleyPluginApi, context: Weathe
   const h = React.createElement
   type Node = ReturnType<typeof h>
   const { t } = context
-  const { Icon, usePreferences } = createWeatherViews(api, context)
-  const forecasts = forecastStore(api)
+  const { Icon, useHomeForecast, usePreferences } = createWeatherViews(api, context)
 
   function CalendarBox({ date }: { date: string | null }): Node | null {
     const { home, appUnits } = usePreferences()
     const ref = React.useRef<HTMLDivElement | null>(null)
-    const [forecast, setForecast] = React.useState<Forecast | null>(() => (home && forecasts.peek(home)) ?? null)
-    const key = home ? `${home.latitude},${home.longitude}` : ''
-    React.useEffect(() => {
-      if (!home) { setForecast(null); return }
-      let alive = true
-      setForecast(forecasts.peek(home) ?? null)
-      const view = ref.current?.ownerDocument.defaultView ?? window
-      const load = () => {
-        if (view.document.visibilityState !== 'visible') return
-        forecasts.load(home).then(value => { if (alive) setForecast(value) }, () => { if (alive) setForecast(null) })
-      }
-      load()
-      const timer = view.setInterval(load, REFRESH_MS)
-      view.document.addEventListener('visibilitychange', load)
-      return () => { alive = false; view.clearInterval(timer); view.document.removeEventListener('visibilitychange', load) }
-    }, [key])
+    const forecast = useHomeForecast(home, ref, true)
 
     // The anchor stays mounted (0px, empty) while there is nothing to show, so the refresh above keeps its timer.
     const anchor = (child: Node | null) => h('div', { ref, className: 'weather-calendar-slot' }, child)

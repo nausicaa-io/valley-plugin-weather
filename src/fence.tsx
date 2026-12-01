@@ -27,6 +27,7 @@ import {
 
 const REFRESH_MS = 15 * 60_000
 const RETRY_MS = 60_000
+const HOME_REFRESH_MS = 10 * 60_000
 /** The compact blocks: the full width of the note with one part of the forecast and a slimmer head (the chip stays one line). */
 const SMALL_VIEWS = new Set(['mini', 'week', 'rain', 'sun', 'wind', 'uv'])
 const SUN = glyphShapes('clear', true)
@@ -137,6 +138,29 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
   }
 
   const forecasts = forecastStore(api)
+  /**
+   * The main place's full forecast for the footer chip and the Calendar box: shown at once when another view loaded it,
+   * refreshed every ten minutes while the element's document is visible. `clearOnError` drops it when a load fails.
+   */
+  function useHomeForecast(home: Place | null, ref: { current: HTMLElement | null }, clearOnError = false): Forecast | null {
+    const [forecast, setForecast] = React.useState<Forecast | null>(() => (home && forecasts.peek(home)) ?? null)
+    React.useEffect(() => {
+      if (!home) { setForecast(null); return }
+      let alive = true
+      setForecast(forecasts.peek(home) ?? null)
+      const view = ref.current?.ownerDocument.defaultView ?? window
+      const load = () => {
+        if (view.document.visibilityState !== 'visible') return
+        forecasts.load(home).then(value => { if (alive) setForecast(value) }, () => { if (alive && clearOnError) setForecast(null) })
+      }
+      load()
+      const timer = view.setInterval(load, HOME_REFRESH_MS)
+      view.document.addEventListener('visibilitychange', load)
+      return () => { alive = false; view.clearInterval(timer); view.document.removeEventListener('visibilitychange', load) }
+    }, [home ? `${home.latitude},${home.longitude}` : ''])
+    return forecast
+  }
+
   /** `forecast` is the part the block shows, cut from `source`, the place's full forecast. */
   type Loaded = { place: Place | null; forecast: Forecast; source: Forecast }
   type State = { data?: Loaded; error?: string }
@@ -391,7 +415,7 @@ export function createWeatherViews(api: ValleyPluginApi, { t }: WeatherFenceCont
     return h(Weather, { fence })
   }
 
-  return { Days, Glyph, Hours, Icon, Mini, Rain, Sun, Uv, View, Weather, Week, Wind, usePreferences, useWeather }
+  return { Days, Glyph, Hours, Icon, Mini, Rain, Sun, Uv, View, Weather, Week, Wind, useHomeForecast, usePreferences, useWeather }
 }
 
 export function registerWeatherFence(api: ValleyPluginApi, context: WeatherFenceContext): () => void {
