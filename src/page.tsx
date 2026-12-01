@@ -7,7 +7,7 @@
  * 16 days as a chart and a list. A tab's `instanceId` is `place:<latitude>,<longitude>`; without one
  * it shows the home place.
  */
-import { PLUGIN_SURFACE_V1, type MainWorkspaceViewProps, type UiVisual, type ValleyPluginApi } from '@valley/plugin-sdk'
+import { provideBookmarkSurface, type InteropValueSchema, type MainWorkspaceViewProps, type UiVisual, type ValleyPluginApi } from '@valley/plugin-sdk'
 import { createCharts } from './charts'
 import { forecastStore } from './forecasts'
 import { createWeatherViews, type WeatherFenceContext, type WeatherSpec } from './fence'
@@ -245,7 +245,9 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
       .then(forecast => setTab(instanceId, { title: tabs.get(id)?.title ?? place?.name ?? t('manifest.name'), visual: skyVisual(forecast) }), () => {})
       .finally(() => asking.delete(id))
   }
-  return api.interop.extensions.provide(PLUGIN_SURFACE_V1, {
+  // A Weather tab is bookmarked (and copied as a link) by its place; the host reopens it on the same `place:` instance.
+  const placeState = (point: { latitude: number; longitude: number } | null) => point ? { v: 1, latitude: point.latitude, longitude: point.longitude } : {}
+  return provideBookmarkSurface(api, {
     id: 'weather.main_workspace',
     surface: 'main_workspace',
     getSnapshot: (instanceId?: string) => {
@@ -256,9 +258,30 @@ export function registerWeatherPage(api: ValleyPluginApi, context: WeatherFenceC
       const place = point ? allPlaces(api).find(other => samePlace(other, { name: '', region: '', country: '', ...point })) : null
       const sky = point ? lastSky.get(skyKey(point)) : undefined
       const visual = tab?.visual ?? (sky ? skyIcon(sky) : undefined)
-      return { title: tab?.title ?? place?.name ?? t('manifest.name'), ...(visual ? { visual } : {}), view: {} }
+      return { title: tab?.title ?? place?.name ?? t('manifest.name'), ...(visual ? { visual } : {}), view: placeState(instancePoint(instanceId)) }
     },
     subscribe: (listener: () => void) => { tabListeners.add(listener); return () => { tabListeners.delete(listener) } },
-    restore: () => {}
+    restore: (state, instanceId) => {
+      const point = instancePoint(instanceId)
+      if (!point || state.latitude !== point.latitude || state.longitude !== point.longitude) throw new Error('Unsupported Weather bookmark.')
+    }
+  }, {
+    stateSchema: BOOKMARK_STATE,
+    description: snapshot => {
+      const point = { latitude: Number(snapshot.view.latitude), longitude: Number(snapshot.view.longitude) }
+      const place = allPlaces(api).find(other => samePlace(other, { name: '', region: '', country: '', ...point }))
+      return place?.region || `${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)}`
+    },
+    validate: (state, request) => {
+      const point = instancePoint(request.instanceId)
+      return !!point && state.latitude === point.latitude && state.longitude === point.longitude
+    }
   })
+}
+
+const BOOKMARK_STATE: InteropValueSchema = {
+  type: 'object',
+  properties: { v: { type: 'literal', value: 1 }, latitude: { type: 'number' }, longitude: { type: 'number' } },
+  required: ['v', 'latitude', 'longitude'],
+  additionalProperties: false
 }

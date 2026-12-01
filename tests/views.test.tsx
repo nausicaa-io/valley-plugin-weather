@@ -5,6 +5,7 @@ import { instancePoint, openWeatherPage, placeInstance, registerWeatherPage } fr
 import { registerWeatherSettings } from '../src/settings'
 import { registerWeatherFooter } from '../src/footer'
 import { CALENDAR_SLOT, registerWeatherCalendarBox } from '../src/calendarBox'
+import { SNOWFLAKE } from '../src/icons'
 import { render } from '@testing-library/react'
 import type { PluginSlotContext } from '@valley/plugin-sdk'
 import * as React from 'react'
@@ -138,6 +139,19 @@ describe('weather page', () => {
     await waitFor(() => expect(view.container.querySelectorAll('.weather-chart')).toHaveLength(2))
     view.unmount()
     expect(provided[0].getSnapshot(id).visual?.kind).toBe('icon')
+    await settle()
+  })
+  it('bookmarks a Weather tab by its place and restores only that place', async () => {
+    const h = harness({ home: zurich, places: [zurich] })
+    const services: { capture(request: unknown): { status: string; bookmark?: { title: string; description: string; state: unknown } }; restore(raw: unknown): Promise<{ status: string }> }[] = []
+    h.api.interop.services.provide = ((_contract: unknown, service: never) => { services.push(service); return () => {} }) as typeof h.api.interop.services.provide
+    registerWeatherPage(h.api, { t })
+    const id = placeInstance(zurich)
+    const captured = services[0].capture({ surface: 'main_workspace', instanceId: id })
+    expect(captured).toMatchObject({ status: 'ready', bookmark: { title: 'Zürich', state: { v: 1, latitude: 47.37, longitude: 8.55 } } })
+    expect(services[0].capture({ surface: 'main_workspace' }).status).toBe('invalid')
+    expect(await services[0].restore(captured.bookmark)).toEqual({ status: 'restored' })
+    expect(await services[0].restore({ ...captured.bookmark, instanceId: placeInstance(tokyo) })).toEqual({ status: 'invalid' })
     await settle()
   })
   it('steps the weather layer through the coming hours with the slider and Play', async () => {
@@ -311,12 +325,12 @@ describe('Calendar right-sidebar box', () => {
     const h = harness({ home: zurich, places: [zurich] })
     const box = provideBox(h)
     const view = render(box.render(on(today.date)) as never)
-    await waitFor(() => expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toMatch(/°$/))
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-now')!.textContent).toMatch(/°$/))
     const button = view.container.querySelector('.weather-calendar-box')!
     expect(button.querySelector('svg.weather-svg')).not.toBeNull()
-    expect(view.container.querySelector('.weather-calendar-name b')!.textContent).toBe('Zürich')
-    expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toBe(`${Math.round(forecast.current.temperature)}°`)
-    expect(view.container.querySelector('.weather-calendar-temp span')!.textContent).toBe(`${Math.round(today.max)}° / ${Math.round(today.min)}°`)
+    expect(view.container.querySelector('.weather-calendar-place')!.textContent).toBe('Zürich')
+    expect(view.container.querySelector('.weather-calendar-now')!.textContent).toBe(`${Math.round(forecast.current.temperature)}°`)
+    expect(view.container.querySelector('.weather-calendar-range')!.textContent).toBe(`${Math.round(today.max)}° / ${Math.round(today.min)}°`)
     const rain = view.container.querySelector('.weather-calendar-rain')!
     if (typeof today.precipitationProbability === 'number') expect(rain.textContent).toContain(`${today.precipitationProbability} %`)
     if (!Number.isNaN(today.precipitation)) expect(rain.textContent).toContain('mm')
@@ -329,11 +343,11 @@ describe('Calendar right-sidebar box', () => {
     const h = harness({ home: zurich, places: [zurich] })
     const box = provideBox(h)
     const view = render(box.render(on(today.date)) as never)
-    await waitFor(() => expect(view.container.querySelector('.weather-calendar-temp')).not.toBeNull())
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-now')).not.toBeNull())
     expect(later).not.toBe(today)
     view.rerender(box.render(on(later.date)) as never)
-    expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toBe(`${Math.round(later.max)}°`)
-    expect(view.container.querySelector('.weather-calendar-temp span')!.textContent).toBe(`${Math.round(later.max)}° / ${Math.round(later.min)}°`)
+    expect(view.container.querySelector('.weather-calendar-now')!.textContent).toBe(`${Math.round(later.max)}°`)
+    expect(view.container.querySelector('.weather-calendar-range')!.textContent).toBe(`${Math.round(later.max)}° / ${Math.round(later.min)}°`)
     if (typeof later.precipitationProbability === 'number') expect(view.container.querySelector('.weather-calendar-rain')!.textContent).toContain(`${later.precipitationProbability} %`)
     expect(view.container.querySelector('.weather-calendar-box')!.getAttribute('title')).toContain(weekday(later.date, 'en'))
     expect(h.calls.filter(([name]) => name === 'forecast')).toHaveLength(1)
@@ -355,12 +369,21 @@ describe('Calendar right-sidebar box', () => {
     expect(empty.container.textContent).toBe('')
     expect(none.calls).toEqual([])
   })
+  it('draws a snowflake instead of the drop on a snowy day', async () => {
+    const snowy = { ...forecast, current: { ...forecast.current, code: 3 }, daily: forecast.daily.map(day => ({ ...day, code: 73, precipitation: 4 })) }
+    const h = harness({ home: zurich, places: [zurich] }, name => name === 'weather.grid' ? { times: [], values: new Uint8Array(0) } : snowy)
+    const box = provideBox(h)
+    const view = render(box.render(on(today.date)) as never)
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-rain')).not.toBeNull())
+    const amount = view.container.querySelector('.weather-calendar-rain > span:last-child path')!.getAttribute('d')
+    expect(amount).toBe(SNOWFLAKE[0].d)
+  })
   it('leaves out rain Open-Meteo did not send', async () => {
     const dry = { ...forecast, daily: forecast.daily.map(day => ({ ...day, precipitationProbability: null, precipitation: null })) }
     const h = harness({ home: zurich, places: [zurich] }, name => name === 'weather.grid' ? { times: [], values: new Uint8Array(0) } : dry)
     const box = provideBox(h)
     const view = render(box.render(on(today.date)) as never)
-    await waitFor(() => expect(view.container.querySelector('.weather-calendar-temp b')!.textContent).toMatch(/°$/))
+    await waitFor(() => expect(view.container.querySelector('.weather-calendar-now')!.textContent).toMatch(/°$/))
     expect(view.container.querySelector('.weather-calendar-rain')).toBeNull()
     expect(view.container.querySelector('.weather-calendar-box')!.getAttribute('title')).not.toContain('precipitation')
   })

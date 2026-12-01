@@ -73,7 +73,7 @@ describe('weather layer drawing', () => {
 describe('bundle', () => {
   it('leaves the SDK contracts Weather does not use out of the built UI', () => {
     const bundle = readFileSync(join(process.cwd(), 'runtime/index.js'), 'utf8')
-    for (const unused of ['workspace.bookmark', 'agent.toolProvider', 'browser.automation', 'contacts.directory', 'geo.search']) expect(bundle).not.toContain(`"${unused}"`)
-    for (const used of ['workspace.surface', 'workspace.details', 'metadata.plugin']) expect(bundle).toContain(`"${used}"`)
+    for (const unused of ['agent.toolProvider', 'browser.automation', 'contacts.directory', 'geo.search']) expect(bundle).not.toContain(`"${unused}"`)
+    for (const used of ['workspace.surface', 'workspace.bookmark', 'workspace.details', 'metadata.plugin']) expect(bundle).toContain(`"${used}"`)
   })
 })

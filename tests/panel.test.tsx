@@ -17,7 +17,7 @@ describe('weather sidebar panel', () => {
     expect(config.uiSlots).toEqual({ left_sidebar: 'weather.panel', right_sidebar: 'weather.today', main_workspace: 'weather.page', footer: 'weather.footer' })
     expect(config.slotDefaults.footer).toEqual({ side: 'right', order: 75 })
     expect(config.settingsView).toBe('weather.settings')
-    expect(config.provides.map(item => item.id)).toEqual(['workspace.surface', 'workspace.details', 'metadata.plugin'])
+    expect(config.provides.map(item => item.id)).toEqual(['workspace.surface', 'workspace.bookmark', 'workspace.details', 'metadata.plugin'])
     expect(config.permissions.addressSearch).toBe(true)
     expect(config.permissions.network.hosts).toEqual(['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'tile.openstreetmap.org'])
     expect(config.settingsSchema.fields.map(field => [field.key, field.settingsVisible])).toEqual([['home', false], ['places', false]])

@@ -43,6 +43,7 @@ export function glyphShapes(glyph: Glyph, isDay: boolean): Shape[] {
 /** Arrow pointing where the wind blows to (it is named after where it comes from). */
 export const WIND_ARROW: Shape[] = [{ tag: 'path', d: 'M12 4v16M7 15l5 5 5-5' }]
 export const DROP: Shape[] = [{ tag: 'path', d: 'M12 3.5s-5.5 6.2-5.5 10a5.5 5.5 0 0 0 11 0c0-3.8-5.5-10-5.5-10z' }]
+export const SNOWFLAKE: Shape[] = [{ tag: 'path', d: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9' }]
 export const SUNRISE: Shape[] = [{ tag: 'path', d: 'M17 18a5 5 0 0 0-10 0M12 2v7M8.5 5.5L12 2l3.5 3.5M3 22h18M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42' }]
 export const SUNSET: Shape[] = [{ tag: 'path', d: 'M17 18a5 5 0 0 0-10 0M12 9V2M8.5 5.5L12 9l3.5-3.5M3 22h18M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42' }]
 export const HOME: Shape[] = [{ tag: 'path', d: 'M4 11l8-7 8 7M6 9.5V20h4.5v-5.5h3V20H18V9.5' }]
