@@ -1,0 +1,104 @@
+{
+  "realm": "preview",
+  "viewport": {
+    "width": 1600,
+    "height": 1000,
+    "deviceScaleFactor": 1
+  },
+  "themes": [
+    "dark",
+    "light"
+  ],
+  "shots": [
+    {
+      "name": "page",
+      "alt": "Weather page for Zürich with the current sky, temperature and details, the next 48 hours as icons and a temperature chart, and the saved places with their current weather in the left sidebar",
+      "steps": [
+        "key:Escape",
+        "close:",
+        "side:weather",
+        "wait:1500",
+        "click:weather|.weather-panel-row|Zürich|left_sidebar",
+        "wait:3500",
+        "click:weather|.weather-seg button|Temperature|main_workspace",
+        "peval:weather|(()=>{const b=document.querySelector('.weather-page-body');if(b)b.scrollTop=0;return !!b})()|main_workspace",
+        "wait:800",
+        "blur:weather|main_workspace",
+        "wait:1500"
+      ]
+    },
+    {
+      "name": "map",
+      "alt": "Weather map around Zürich with the temperature layer, colder over the Alps and warmer to the north, pins for Basel, Zürich and Lucerne, a colour legend and a time bar to play the next 24 hours",
+      "steps": [
+        "key:Escape",
+        "close:",
+        "side:weather",
+        "wait:1500",
+        "click:weather|.weather-panel-row|Zürich|left_sidebar",
+        "wait:3500",
+        "peval:weather|(()=>{const s=document.querySelectorAll('.weather-section')[2];if(s)s.scrollIntoView({block:'start'});return !!s})()|main_workspace",
+        "wait:800",
+        "click:weather|.weather-seg button|Temperature|main_workspace",
+        "peval:weather|(()=>{const b=document.querySelector('[aria-label=\"Back to this place\"]');if(b)b.click();return true})()|main_workspace",
+        "wait:1500",
+        "peval:weather|(()=>{const b=document.querySelectorAll('.weather-map-zoom button')[1];if(b)b.click();return !!b})()|main_workspace",
+        "wait:5000",
+        "peval:weather|(()=>{const s=document.querySelectorAll('.weather-section')[2];if(s)s.scrollIntoView({block:'start'});return !!s})()|main_workspace",
+        "blur:weather|main_workspace",
+        "wait:1000"
+      ]
+    },
+    {
+      "name": "days",
+      "alt": "Next 16 days for Zürich as a chart of highs and lows and a list with the sky, chance of precipitation and temperature range for each day, with snow early in the week",
+      "steps": [
+        "key:Escape",
+        "close:",
+        "side:weather",
+        "wait:1500",
+        "click:weather|.weather-panel-row|Zürich|left_sidebar",
+        "wait:3500",
+        "click:weather|.weather-seg button|Temperature|main_workspace",
+        "peval:weather|(()=>{const s=document.querySelectorAll('.weather-section')[3];if(s)s.scrollIntoView({block:'start'});return !!s})()|main_workspace",
+        "wait:1500",
+        "blur:weather|main_workspace",
+        "wait:1000"
+      ]
+    },
+    {
+      "name": "note",
+      "alt": "A note about a trip to Lisbon with a compact weather chip and a forecast block for Lisbon, and the Weather view for Zürich in the right sidebar",
+      "steps": [
+        "key:Escape",
+        "close:",
+        "cmd:file:open|{\"path\":\"Meetings/Lisbon visit.md\"}",
+        "wait:2500",
+        "eval:(()=>{const s=document.querySelector('.cm-scroller');if(s)s.scrollTop=0;return !!s})()",
+        "right:weather",
+        "wait:4000",
+        "eval:document.activeElement?.blur?.(),true",
+        "wait:1000"
+      ]
+    },
+    {
+      "name": "calendar",
+      "alt": "Rain chances for the next 24 hours and the coming week for Lisbon in a note, and Calendar's month view in the right sidebar with a weather box showing snowfall in Zürich on the selected day",
+      "steps": [
+        "key:Escape",
+        "close:",
+        "cmd:file:open|{\"path\":\"Meetings/Lisbon visit.md\"}",
+        "wait:2500",
+        "eval:(()=>{const h=[...document.querySelectorAll('.cm-line,.HyperMD-header,h2')].find(e=>e.textContent.trim()==='Shoot plan');if(h)h.scrollIntoView({block:'start'});return !!h})()",
+        "wait:1000",
+        "right:calendar",
+        "click:calendar|[role=tab]|Month|right_sidebar",
+        "peval:calendar|(()=>{const d=new Date(Date.now()+2*864e5).getDate();const c=[...document.querySelectorAll('.calendar-day-cell:not(.outside)')].find(e=>parseInt(e.textContent.trim(),10)===d);if(c)c.click();return !!c})()|right_sidebar",
+        "wait:2500",
+        "blur:calendar|right_sidebar",
+        "eval:document.activeElement?.blur?.(),true",
+        "wait:1000"
+      ]
+    }
+  ]
+}
