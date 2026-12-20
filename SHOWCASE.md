@@ -1,5 +1,7 @@
 # Weather
 
+## Weather for the places you care about
+
 Current weather, forecasts for 48 hours and 16 days, and a weather map for the places you save, in Valley's sidebars, on a page and in your notes. The data comes from Open-Meteo, without an account or API key.
 
 ![Weather page for Zürich with the current sky, temperature and details, the next 48 hours as icons and a temperature chart, and the saved places with their current weather in the left sidebar](gallery/dark/page.png)
